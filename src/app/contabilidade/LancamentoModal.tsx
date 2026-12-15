@@ -25,7 +25,7 @@ async function reduzirImagem(file: File): Promise<Blob> {
 }
 
 export default function LancamentoModal({
-  inicial, categorias, origens, onFechar, onSalvar, onNovaCategoria,
+  inicial, categorias, origens, onFechar, onSalvar, onNovaCategoria, onApagarCategoria,
 }: {
   inicial: Rascunho;
   categorias: Categoria[];
@@ -34,6 +34,8 @@ export default function LancamentoModal({
   onSalvar: (l: Rascunho, repetir: number) => Promise<void>;
   /** Cria a categoria e já salva (fica pra todos os próximos lançamentos); devolve o id */
   onNovaCategoria: (nome: string, tipo: Tipo) => Promise<string>;
+  /** Pergunta e apaga a categoria (os lançamentos dela vão pra outra); true = apagou */
+  onApagarCategoria: (c: Categoria) => Promise<boolean>;
 }) {
   const editando = !!inicial.id;
   const [tipo, setTipo] = useState<Tipo>(inicial.tipo);
@@ -52,12 +54,21 @@ export default function LancamentoModal({
   const [erro, setErro] = useState("");
   const [novaCat, setNovaCat] = useState<string | null>(null); // null = fechado
   const [criandoCat, setCriandoCat] = useState(false);
+  const [editandoCats, setEditandoCats] = useState(false); // mostra o × pra apagar
+
+  const apagarCategoria = async (c: Categoria) => {
+    if (await onApagarCategoria(c)) {
+      if (categoria === c.id) setCategoria(cats.find((x) => x.id !== c.id)?.id ?? "");
+    }
+  };
   const valorRef = useRef<HTMLInputElement>(null);
   const arquivoRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const t = setTimeout(() => valorRef.current?.focus(), 80);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && !(e.target as HTMLElement)?.closest?.("[data-nova-cat]") && onFechar();
+    // Esc fecha o formulário, menos quando está digitando categoria nova ou com um popup de confirmação aberto
+    const esc = (e: KeyboardEvent) =>
+      e.key === "Escape" && !(e.target as HTMLElement)?.closest?.("[data-nova-cat]") && !document.querySelector('[class*="z-[300]"]') && onFechar();
     window.addEventListener("keydown", esc);
     document.body.style.overflow = "hidden";
     return () => { clearTimeout(t); window.removeEventListener("keydown", esc); document.body.style.overflow = ""; };
@@ -179,16 +190,31 @@ export default function LancamentoModal({
           )}
 
           <div>
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Categoria</span>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Categoria</span>
+              <button type="button" onClick={() => { setEditandoCats((x) => !x); setNovaCat(null); }}
+                className={`text-xs font-semibold ${editandoCats ? "text-[var(--accent-2)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`}>
+                {editandoCats ? "Pronto" : "Editar"}
+              </button>
+            </div>
             <div className="flex flex-wrap gap-2">
-              {cats.map((c) => (
+              {editandoCats && cats.map((c) => (
+                <span key={c.id} className="flex items-center gap-2 rounded-full border border-[var(--line)] py-1 pl-3 pr-1 text-sm">
+                  <span className="h-2 w-2 rounded-full" style={{ background: c.cor }} /> {c.nome}
+                  <button type="button" onClick={() => apagarCategoria(c)} aria-label={`Apagar ${c.nome}`}
+                    className="grid h-6 w-6 place-items-center rounded-full bg-[var(--out)]/15 text-[var(--out)] transition-colors hover:bg-[var(--out)] hover:text-white">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              ))}
+              {!editandoCats && cats.map((c) => (
                 <button key={c.id} type="button" onClick={() => setCategoria(c.id)}
                   className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${categoria === c.id ? "border-transparent text-white" : "border-[var(--line)] text-[var(--muted)] hover:text-[var(--text)]"}`}
                   style={categoria === c.id ? { background: `${c.cor}33`, boxShadow: `inset 0 0 0 1px ${c.cor}` } : undefined}>
                   <span className="h-2 w-2 rounded-full" style={{ background: c.cor }} /> {c.nome}
                 </button>
               ))}
-              {novaCat === null ? (
+              {editandoCats ? null : novaCat === null ? (
                 <button type="button" onClick={() => setNovaCat("")}
                   className="flex items-center gap-1.5 rounded-full border border-dashed border-[var(--line)] px-3 py-1.5 text-sm text-[var(--accent-2)] transition-colors hover:border-[var(--accent)]">
                   <Plus className="h-3.5 w-3.5" /> Nova categoria

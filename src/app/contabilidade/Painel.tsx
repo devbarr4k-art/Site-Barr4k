@@ -67,13 +67,25 @@ export default function Painel({ inicial }: { inicial: Dados }) {
 
   // ---------- Período ----------
   const prefixo = modo === "mes" ? chaveMes(ano, mes) : String(ano);
-  const prefixoAnterior = modo === "mes" ? (mes === 0 ? chaveMes(ano - 1, 11) : chaveMes(ano, mes - 1)) : String(ano - 1);
+  // Período de comparação: por padrão o anterior; ele pode escolher qualquer outro no seletor "Comparar com"
+  const [comp, setComp] = useState<{ ano: number; mes: number } | null>(null);
+  const anterior = modo === "mes" ? (mes === 0 ? { ano: ano - 1, mes: 11 } : { ano, mes: mes - 1 }) : { ano: ano - 1, mes: 0 };
+  const cmp = comp ?? anterior;
+  const prefixoComp = modo === "mes" ? chaveMes(cmp.ano, cmp.mes) : String(cmp.ano);
+  const nomeComp = modo === "mes" ? `${MESES[cmp.mes]} ${cmp.ano}` : String(cmp.ano);
+  const nomeCompCurto = modo === "mes" ? `${MESES_CURTO[cmp.mes]}/${cmp.ano}` : String(cmp.ano);
+  const andarComp = (n: number) => {
+    if (modo === "ano") return setComp({ ano: cmp.ano + n, mes: 0 });
+    const d = new Date(cmp.ano, cmp.mes + n, 1);
+    setComp({ ano: d.getFullYear(), mes: d.getMonth() });
+  };
+  const trocarModo = (m: Modo) => { setModo(m); setComp(null); };
   const doPeriodo = useMemo(
     () => dados.lancamentos.filter((l) => l.data.startsWith(prefixo)).sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm.localeCompare(a.criadoEm)),
     [dados.lancamentos, prefixo],
   );
   const t = totais(doPeriodo);
-  const tAntes = totais(dados.lancamentos.filter((l) => l.data.startsWith(prefixoAnterior)));
+  const tAntes = totais(dados.lancamentos.filter((l) => l.data.startsWith(prefixoComp)));
   const nomePeriodo = modo === "mes" ? `${MESES[mes]} ${ano}` : String(ano);
   const andar = (n: number) => {
     if (modo === "ano") return setAno((a) => a + n);
@@ -140,6 +152,31 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     return id;
   };
 
+  // Apagar categoria pelo formulário (mesma regra da janela Categorias); true = apagou
+  const apagarCategoria = async (c: Categoria) => {
+    const doTipo = dados.categorias.filter((x) => x.tipo === c.tipo);
+    if (doTipo.length <= 1) {
+      await dialog.alert({ title: "Precisa sobrar uma", message: "Cada lado (recebimentos e saídas) precisa ter pelo menos uma categoria.", tone: "warning" });
+      return false;
+    }
+    const destino = doTipo.find((x) => x.id !== c.id)!;
+    const usados = dados.lancamentos.filter((l) => l.categoria === c.id).length;
+    const ok = await dialog.confirm({
+      title: `Apagar "${c.nome}"?`,
+      message: usados ? `${usados} lançamento(s) dessa categoria vão para "${destino.nome}". Os valores continuam iguais.` : "Nenhum lançamento usa essa categoria.",
+      confirmText: "Apagar",
+      tone: "danger",
+    });
+    if (!ok) return false;
+    try {
+      await enviar({ acao: "categorias", categorias: dados.categorias.filter((x) => x.id !== c.id) });
+      return true;
+    } catch (e) {
+      dialog.error(e);
+      return false;
+    }
+  };
+
   const excluir = async (l: Lancamento) => {
     const ok = await dialog.confirm({
       title: "Excluir lançamento?",
@@ -197,11 +234,11 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         </header>
 
         {/* Período + botões de adicionar */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className="grid grid-cols-2 rounded-xl border border-[var(--line)] bg-[var(--card)] p-1 text-sm">
               {(["mes", "ano"] as Modo[]).map((m) => (
-                <button key={m} onClick={() => setModo(m)} className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${modo === m ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"}`}>{m === "mes" ? "Mês" : "Ano"}</button>
+                <button key={m} onClick={() => trocarModo(m)} className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${modo === m ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"}`}>{m === "mes" ? "Mês" : "Ano"}</button>
               ))}
             </div>
             <div className="flex flex-1 items-center justify-between gap-1 rounded-xl border border-[var(--line)] bg-[var(--card)] p-1 sm:flex-none">
@@ -209,8 +246,22 @@ export default function Painel({ inicial }: { inicial: Dados }) {
               <span className="min-w-36 text-center font-bold capitalize">{nomePeriodo}</span>
               <button onClick={() => andar(1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Próximo"><ChevronRight className="h-4 w-4" /></button>
             </div>
+            {/* Comparar com (escolhe o mês/ano que quiser) */}
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">vs.</span>
+              <div className={`flex flex-1 items-center justify-between gap-1 rounded-xl border border-dashed bg-[var(--card)] p-1 sm:flex-none ${comp ? "border-[var(--accent)]" : "border-[var(--line)]"}`}>
+                <button onClick={() => andarComp(-1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Comparar com período anterior"><ChevronLeft className="h-4 w-4" /></button>
+                <span className="min-w-36 text-center font-bold capitalize text-[var(--muted)]" title="Período usado na comparação dos números">{nomeComp}</span>
+                <button onClick={() => andarComp(1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Comparar com período seguinte"><ChevronRight className="h-4 w-4" /></button>
+              </div>
+              {comp && (
+                <button onClick={() => setComp(null)} className="text-xs font-semibold text-[var(--accent-2)] hover:underline" title="Voltar a comparar com o período anterior">
+                  {modo === "mes" ? "Mês anterior" : "Ano anterior"}
+                </button>
+              )}
+            </div>
           </div>
-          <div className="hidden gap-2 sm:flex">
+          <div className="hidden shrink-0 gap-2 self-start whitespace-nowrap sm:flex">
             <button onClick={() => novo("entrada")} className="ct-btn !bg-[var(--in)] !text-[#052e1f]"><Plus className="h-4 w-4" /> Adicionar recebimento</button>
             <button onClick={() => novo("saida")} className="ct-ghost"><Minus className="h-4 w-4 text-[var(--out)]" /> Saída</button>
           </div>
@@ -218,10 +269,10 @@ export default function Painel({ inicial }: { inicial: Dados }) {
 
         {/* Números do período */}
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi titulo="Recebido" valor={t.entradas} antes={tAntes.entradas} cor="var(--in)" Icone={ArrowDownLeft} />
-          <Kpi titulo="Imposto pago" valor={t.imposto} antes={tAntes.imposto} cor="#e879f9" Icone={Receipt} extra={t.entradas ? `${pct(t.imposto, t.entradas)} do recebido` : undefined} inverso />
-          <Kpi titulo="Saídas" valor={t.saidas} antes={tAntes.saidas} cor="var(--out)" Icone={ArrowUpRight} inverso />
-          <Kpi titulo="Sobrou" valor={t.saldo} antes={tAntes.saldo} cor={t.saldo >= 0 ? "var(--accent-2)" : "var(--out)"} Icone={Wallet} extra="recebido − imposto − saídas" destaque />
+          <Kpi comp={nomeCompCurto} titulo="Recebido" valor={t.entradas} antes={tAntes.entradas} cor="var(--in)" Icone={ArrowDownLeft} />
+          <Kpi comp={nomeCompCurto} titulo="Imposto pago" valor={t.imposto} antes={tAntes.imposto} cor="#e879f9" Icone={Receipt} extra={t.entradas ? `${pct(t.imposto, t.entradas)} do recebido` : undefined} inverso />
+          <Kpi comp={nomeCompCurto} titulo="Saídas" valor={t.saidas} antes={tAntes.saidas} cor="var(--out)" Icone={ArrowUpRight} inverso />
+          <Kpi comp={nomeCompCurto} titulo="Sobrou" valor={t.saldo} antes={tAntes.saldo} cor={t.saldo >= 0 ? "var(--accent-2)" : "var(--out)"} Icone={Wallet} extra="recebido − imposto − saídas" destaque />
         </section>
 
         {/* Pizzas */}
@@ -362,7 +413,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         <button onClick={() => novo("saida")} className="ct-ghost px-5"><Minus className="h-4 w-4 text-[var(--out)]" /> Saída</button>
       </div>
 
-      {modal && <LancamentoModal inicial={modal} categorias={dados.categorias} origens={origens} onFechar={() => setModal(null)} onSalvar={salvar} onNovaCategoria={novaCategoria} />}
+      {modal && <LancamentoModal inicial={modal} categorias={dados.categorias} origens={origens} onFechar={() => setModal(null)} onSalvar={salvar} onNovaCategoria={novaCategoria} onApagarCategoria={apagarCategoria} />}
       {categoriasAberto && (
         <CategoriasModal categorias={dados.categorias} lancamentos={dados.lancamentos} onFechar={() => setCategoriasAberto(false)}
           onSalvar={async (c) => { await enviar({ acao: "categorias", categorias: c }); setCategoriasAberto(false); }} />
@@ -371,8 +422,8 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   );
 }
 
-function Kpi({ titulo, valor, antes, cor, Icone, extra, inverso, destaque }: {
-  titulo: string; valor: number; antes: number; cor: string; Icone: LucideIcon; extra?: string; inverso?: boolean; destaque?: boolean;
+function Kpi({ comp, titulo, valor, antes, cor, Icone, extra, inverso, destaque }: {
+  comp: string; titulo: string; valor: number; antes: number; cor: string; Icone: LucideIcon; extra?: string; inverso?: boolean; destaque?: boolean;
 }) {
   const v = variacao(valor, antes);
   // subir é bom no recebido/sobrou; no imposto e nas saídas, subir é ruim
@@ -385,10 +436,12 @@ function Kpi({ titulo, valor, antes, cor, Icone, extra, inverso, destaque }: {
         {titulo}
       </div>
       <div className="mt-3 truncate text-xl font-black sm:text-2xl" style={{ color: destaque ? cor : undefined }}>{brl(valor)}</div>
-      <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
-        {v !== null && <span className={bom ? "text-[var(--in)]" : "text-[var(--out)]"}>{v >= 0 ? "▲" : "▼"} {Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</span>}
-        {extra ? <span>{extra}</span> : v !== null ? <span>vs. anterior</span> : null}
+      {/* comparação com o período escolhido no "vs." */}
+      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-[var(--muted)]">
+        {v !== null && <span className={`font-semibold ${bom ? "text-[var(--in)]" : "text-[var(--out)]"}`}>{v >= 0 ? "▲" : "▼"} {Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</span>}
+        <span>{comp}: {brl(antes)}</span>
       </div>
+      {extra && <div className="mt-0.5 text-xs text-[var(--muted)]/80">{extra}</div>}
     </div>
   );
 }
