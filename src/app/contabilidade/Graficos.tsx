@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { brl, brlCurto } from "@/lib/contabilidade/types";
 
 export type Fatia = { id: string; nome: string; cor: string; valor: number };
 
 /** Pizza (rosca) com legenda: valor e % de cada fatia. Passar o dedo/mouse destaca a fatia. */
-export function Pizza({ titulo, fatias, total, vazio }: { titulo: string; fatias: Fatia[]; total: number; vazio: string }) {
+export function Pizza({ titulo, fatias, total, vazio, onAbrir }: { titulo: string; fatias: Fatia[]; total: number; vazio: string; onAbrir?: (id: string) => void }) {
   const [ativa, setAtiva] = useState<string | null>(null);
   const R = 42, C = 2 * Math.PI * R;
   let acc = 0;
@@ -32,7 +33,7 @@ export function Pizza({ titulo, fatias, total, vazio }: { titulo: string; fatias
                   className="cursor-pointer transition-all duration-200"
                   onMouseEnter={() => setAtiva(f.id)}
                   onMouseLeave={() => setAtiva(null)}
-                  onClick={() => setAtiva(ativa === f.id ? null : f.id)}
+                  onClick={() => (onAbrir ? onAbrir(f.id) : setAtiva(ativa === f.id ? null : f.id))}
                 />
               );
               acc += parte;
@@ -52,16 +53,22 @@ export function Pizza({ titulo, fatias, total, vazio }: { titulo: string; fatias
       ) : (
         <ul className="flex flex-1 flex-col gap-1.5 text-sm">
           {fatias.map((f) => (
-            <li
-              key={f.id}
-              onMouseEnter={() => setAtiva(f.id)}
-              onMouseLeave={() => setAtiva(null)}
-              className={`flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors ${ativa === f.id ? "bg-white/5" : ""}`}
-            >
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: f.cor }} />
-              <span className="min-w-0 flex-1 truncate">{f.nome}</span>
-              <span className="text-[var(--muted)]">{brl(f.valor)}</span>
-              <span className="w-12 text-right font-bold">{pct(f.valor, total)}</span>
+            <li key={f.id} onMouseEnter={() => setAtiva(f.id)} onMouseLeave={() => setAtiva(null)}>
+              {(() => {
+                const conteudo = (
+                  <>
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: f.cor }} />
+                    <span className="min-w-0 flex-1 truncate">{f.nome}</span>
+                    <span className="text-[var(--muted)]">{brl(f.valor)}</span>
+                    <span className="w-12 text-right font-bold">{pct(f.valor, total)}</span>
+                    {onAbrir && <ChevronRight className="-mr-1 h-4 w-4 shrink-0 text-[var(--muted)]" />}
+                  </>
+                );
+                const cls = `flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${ativa === f.id ? "bg-white/5" : ""}`;
+                return onAbrir
+                  ? <button type="button" onClick={() => onAbrir(f.id)} title="Ver o total de sempre" className={cls}>{conteudo}</button>
+                  : <div className={cls}>{conteudo}</div>;
+              })()}
             </li>
           ))}
         </ul>

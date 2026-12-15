@@ -12,6 +12,7 @@ import Pagination, { usePagination } from "@/components/ui/Pagination";
 import { brl, CONTAS, CORES, hojeISO, type Conta, type Categoria, type Dados, type Imposto, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
 import { linkComprovante } from "./comprovante";
 import { Barras, pct, Pizza, type Barra, type Fatia } from "./Graficos";
+import CategoriaDetalhe from "./CategoriaDetalhe";
 import LancamentoModal, { type Rascunho } from "./LancamentoModal";
 import CategoriasModal from "./CategoriasModal";
 import Calendario from "./Calendario";
@@ -65,6 +66,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   // período mostrado: mês, ano ou qualquer intervalo de dias escolhido no calendário
   const [faixa, setFaixa] = useState<Faixa>(() => faixaMes(Number(hoje.slice(0, 4)), Number(hoje.slice(5, 7)) - 1));
   const [modal, setModal] = useState<Rascunho | null>(null);
+  const [catAberta, setCatAberta] = useState<string | null>(null); // categoria clicada (total de sempre)
   const [impostoMes, setImpostoMes] = useState<string | null>(null); // janela "Imposto do mês" aberta nesse mês
   const [categoriasAberto, setCategoriasAberto] = useState(false);
   const [pizzaEntrada, setPizzaEntrada] = useState<"categoria" | "conta">("categoria");
@@ -352,11 +354,11 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                 ))}
               </div>
             </div>
-            <Pizza titulo="Entradas" fatias={fatiasEntrada} total={t.entradas} vazio={`Nenhum recebimento em ${nomePeriodo}.`} />
+            <Pizza titulo="Entradas" onAbrir={porPizza === "categoria" ? setCatAberta : undefined} fatias={fatiasEntrada} total={t.entradas} vazio={`Nenhum recebimento em ${nomePeriodo}.`} />
           </div>
           <div className="ct-card @container min-w-0 p-5">
             <h2 className="ct-title mb-4 flex min-h-7 items-center text-base">Saídas</h2>
-            <Pizza titulo="Saídas" fatias={fatiasSaida} total={t.saidas} vazio={`Nenhuma saída em ${nomePeriodo}.`} />
+            <Pizza titulo="Saídas" onAbrir={setCatAberta} fatias={fatiasSaida} total={t.saidas} vazio={`Nenhuma saída em ${nomePeriodo}.`} />
           </div>
           <div className="ct-card @container min-w-0 p-5 md:col-span-2 xl:col-span-1">
             <h2 className="ct-title mb-4 flex min-h-7 items-center text-base">Entradas × Saídas</h2>
@@ -507,6 +509,10 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         <button onClick={() => setImpostoMes(mesDoBotao)} className="ct-ghost px-3.5" aria-label="Imposto do mês"><Receipt className="h-4 w-4 text-[#e879f9]" /></button>
       </div>
 
+      {catAberta && (
+        <CategoriaDetalhe categoria={cat(catAberta)} lancamentos={lancs} hoje={hoje}
+          onFechar={() => setCatAberta(null)} onAbrir={(l) => { setCatAberta(null); setModal(l); }} />
+      )}
       {modal && <LancamentoModal inicial={modal} categorias={dados.categorias} onFechar={() => setModal(null)} onSalvar={salvar} onNovaCategoria={novaCategoria} onApagarCategoria={apagarCategoria} />}
       {impostoMes && (
         <ImpostoModal mesInicial={impostoMes} impostos={dados.impostos} hoje={hoje} onFechar={() => setImpostoMes(null)} onSalvar={salvarImposto} onExcluir={excluirImposto} />
