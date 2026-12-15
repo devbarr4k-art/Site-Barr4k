@@ -26,7 +26,8 @@ export default function ImpostoModal({ mesInicial, impostos, hoje, onFechar, onS
 }) {
   const [mes, setMes] = useState(mesInicial);
   const existente = impostos.find((i) => i.mes === mes);
-  const [valor, setValor] = useState("");
+  // três partes; o total delas é o que sai do caixa no mês
+  const [partes, setPartes] = useState({ impostos: "", honorarios: "", inss: "" });
   const [pagoEm, setPagoEm] = useState(hoje);
   const [comprovante, setComprovante] = useState("");
   const [obs, setObs] = useState("");
@@ -39,7 +40,7 @@ export default function ImpostoModal({ mesInicial, impostos, hoje, onFechar, onS
   // trocou de mês: carrega o que já tem salvo nele (ou limpa)
   useEffect(() => {
     const e = impostos.find((i) => i.mes === mes);
-    setValor(centavosParaCampo(e?.valor));
+    setPartes({ impostos: centavosParaCampo(e?.impostos), honorarios: centavosParaCampo(e?.honorarios), inss: centavosParaCampo(e?.inss) });
     setPagoEm(e?.pagoEm || hoje);
     setComprovante(e?.comprovante ?? "");
     setObs(e?.obs ?? "");
@@ -55,7 +56,8 @@ export default function ImpostoModal({ mesInicial, impostos, hoje, onFechar, onS
     return () => { clearTimeout(t); window.removeEventListener("keydown", esc); document.body.style.overflow = ""; };
   }, [onFechar]);
 
-  const v = lerValor(valor);
+  const vImpostos = lerValor(partes.impostos) ?? 0, vHonorarios = lerValor(partes.honorarios) ?? 0, vInss = lerValor(partes.inss) ?? 0;
+  const v = vImpostos + vHonorarios + vInss;
 
   const enviarArquivo = async (file: File) => {
     setErro("");
@@ -65,11 +67,11 @@ export default function ImpostoModal({ mesInicial, impostos, hoje, onFechar, onS
 
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!v) return setErro("Coloque o valor do imposto.");
+    if (!v) return setErro("Coloque pelo menos um valor.");
     setSalvando(true);
     setErro("");
     try {
-      await onSalvar({ mes, valor: v, pagoEm: ehData(pagoEm) ? pagoEm : "", comprovante, obs, criadoEm: existente?.criadoEm ?? "" });
+      await onSalvar({ mes, valor: v, impostos: vImpostos, honorarios: vHonorarios, inss: vInss, pagoEm: ehData(pagoEm) ? pagoEm : "", comprovante, obs, criadoEm: existente?.criadoEm ?? "" });
     } catch (err) {
       setErro((err as Error).message);
       setSalvando(false);
@@ -97,20 +99,26 @@ export default function ImpostoModal({ mesInicial, impostos, hoje, onFechar, onS
               <button type="button" onClick={() => setMes(somaMes(mes, 1))} className="grid h-9 w-9 place-items-center rounded-lg hover:bg-white/5" aria-label="Próximo mês"><ChevronRight className="h-4 w-4" /></button>
             </div>
             <span className="mt-1.5 block text-xs text-[var(--muted)]">
-              Imposto das notas da BARR4K PRODUÇÕES LTDA. {existente ? <>Já tem <b className="text-[var(--text)]">{brl(existente.valor)}</b> lançado nesse mês. Salvar troca o valor.</> : "Um valor só por mês: o total que você pagou."}
+              Imposto das notas da BARR4K PRODUÇÕES LTDA. {existente ? <>Já tem <b className="text-[var(--text)]">{brl(existente.valor)}</b> lançado nesse mês. Salvar troca o valor.</> : "Um por mês: Impostos + Honorários + INSS, o total conta como saída."}
             </span>
           </div>
 
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Valor pago</span>
-            <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-4 focus-within:border-[var(--accent)]">
-              <span className="text-lg font-bold text-[var(--muted)]">R$</span>
-              <input ref={valorRef} inputMode="decimal" value={valor} placeholder="0,00"
-                onChange={(e) => setValor(e.target.value.replace(/[^\d.,]/g, ""))}
-                onBlur={() => v && setValor(centavosParaCampo(v))}
-                className="w-full bg-transparent py-3 text-3xl font-black text-[#e879f9] outline-none" />
-            </div>
-          </label>
+          {([["impostos", "Impostos", vImpostos], ["honorarios", "Honorários", vHonorarios], ["inss", "INSS", vInss]] as const).map(([k, nome, val], i) => (
+            <label key={k} className="block">
+              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{nome}</span>
+              <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-4 focus-within:border-[var(--accent)]">
+                <span className="text-base font-bold text-[var(--muted)]">R$</span>
+                <input ref={i === 0 ? valorRef : undefined} inputMode="decimal" value={partes[k]} placeholder="0,00"
+                  onChange={(e) => { const x = e.target.value.replace(/[^\d.,]/g, ""); setPartes((p) => ({ ...p, [k]: x })); }}
+                  onBlur={() => val && setPartes((p) => ({ ...p, [k]: centavosParaCampo(val) }))}
+                  className="w-full bg-transparent py-2.5 text-xl font-black text-[#e879f9] outline-none" />
+              </div>
+            </label>
+          ))}
+          <div className="flex items-center justify-between rounded-xl border border-[#e879f9]/30 bg-[#e879f9]/10 px-4 py-3">
+            <span className="text-xs font-semibold uppercase tracking-wide text-[#f0abfc]">Total (sai como saída)</span>
+            <span className="text-2xl font-black text-[#e879f9]">{brl(v)}</span>
+          </div>
 
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Pago em</span>

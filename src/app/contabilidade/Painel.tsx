@@ -119,12 +119,15 @@ export default function Painel({ inicial }: { inicial: Dados }) {
       ? fatiar(entradas, (l) => ({ id: l.conta, nome: CONTAS[l.conta].curto, cor: l.conta === "pj" ? "#8b3dff" : "#22d3ee" }))
       : fatiar(entradas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
   // entradas × saídas (o imposto aparece à parte, também é dinheiro que saiu)
+  // imposto é saída: entra junto com as saídas; no meio aparece o que sobrou (entradas − saídas)
   const fatiasBalanco: Fatia[] = [
     { id: "entradas", nome: "Entradas", cor: "#34d399", valor: t.entradas },
-    { id: "saidas", nome: "Saídas", cor: "#f87171", valor: t.saidas },
-    { id: "imposto", nome: "Imposto", cor: "#e879f9", valor: t.imposto },
+    { id: "saidas", nome: "Saídas (com imposto)", cor: "#f87171", valor: t.saidas + t.imposto },
   ].filter((f) => f.valor > 0);
-  const fatiasSaida = fatiar(saidas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
+  const fatiasSaida = [
+    ...fatiar(saidas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; }),
+    ...(t.imposto > 0 ? [{ id: "__imposto", nome: "Imposto", cor: "#e879f9", valor: t.imposto }] : []),
+  ].sort((a, b) => b.valor - a.valor);
 
   // Valores mensais do ano escolhido (tabela + barras)
   const mensal: Barra[] = useMemo(
@@ -371,8 +374,9 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                 {impostoDoMes ? <><Pencil className="h-3.5 w-3.5" /> Editar imposto</> : <><Plus className="h-3.5 w-3.5" /> Imposto de {MESES_CURTO[Number(mesDoBotao.slice(5, 7)) - 1]}</>}
               </button>
             } />
-          <Kpi comp={nomeCompCurto} titulo="Saídas" valor={t.saidas} antes={tAntes.saidas} cor="var(--out)" Icone={ArrowUpRight} inverso />
-          <Kpi comp={nomeCompCurto} titulo="Sobrou" valor={t.saldo} antes={tAntes.saldo} cor={t.saldo >= 0 ? "var(--accent-2)" : "var(--out)"} Icone={Wallet} extra="recebido − imposto − saídas" destaque />
+          <Kpi comp={nomeCompCurto} titulo="Saídas" valor={t.saidas + t.imposto} antes={tAntes.saidas + tAntes.imposto} cor="var(--out)" Icone={ArrowUpRight} inverso
+            extra={t.imposto ? `inclui ${brl(t.imposto)} de imposto` : undefined} />
+          <Kpi comp={nomeCompCurto} titulo="Sobrou" valor={t.saldo} antes={tAntes.saldo} cor={t.saldo >= 0 ? "var(--accent-2)" : "var(--out)"} Icone={Wallet} extra="recebido − saídas (com imposto)" destaque />
         </section>
 
         {/* Pizzas */}
@@ -391,11 +395,12 @@ export default function Painel({ inicial }: { inicial: Dados }) {
           </div>
           <div className="ct-card @container min-w-0 p-5">
             <h2 className="ct-title mb-4 flex min-h-7 items-center text-base">Saídas</h2>
-            <Pizza titulo="Saídas" onAbrir={setCatAberta} fatias={fatiasSaida} total={t.saidas} vazio={`Nenhuma saída em ${nomePeriodo}.`} />
+            <Pizza titulo="Saídas" onAbrir={(id) => (id === "__imposto" ? setImpostoMes(mesDoBotao) : setCatAberta(id))} fatias={fatiasSaida} total={t.saidas + t.imposto} vazio={`Nenhuma saída em ${nomePeriodo}.`} />
           </div>
           <div className="ct-card @container min-w-0 p-5 md:col-span-2 xl:col-span-1">
             <h2 className="ct-title mb-4 flex min-h-7 items-center text-base">Entradas × Saídas</h2>
-            <Pizza titulo="Entradas × Saídas" fatias={fatiasBalanco} total={t.entradas + t.saidas + t.imposto} vazio={`Nada lançado em ${nomePeriodo}.`} />
+            <Pizza titulo="Entradas × Saídas" fatias={fatiasBalanco} total={t.entradas + t.saidas + t.imposto}
+              centro={{ rotulo: t.saldo >= 0 ? "Sobrou" : "Faltou", valor: t.saldo, cor: t.saldo >= 0 ? "var(--in)" : "var(--out)" }} vazio={`Nada lançado em ${nomePeriodo}.`} />
           </div>
         </section>
 
@@ -408,7 +413,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
               <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[var(--out)]" /> Saídas</span>
             </div>
           </div>
-          <Barras dados={mensal} ativo={mesAtivo ? chaveMes(mesAtivo.ano, mesAtivo.mes) : undefined} onEscolher={(k) => { setFaixa(faixaMes(ano, Number(k.slice(5, 7)) - 1)); setComp(null); }} />
+          <Barras dados={mensal.map((m) => ({ ...m, saidas: m.saidas + m.imposto }))} ativo={mesAtivo ? chaveMes(mesAtivo.ano, mesAtivo.mes) : undefined} onEscolher={(k) => { setFaixa(faixaMes(ano, Number(k.slice(5, 7)) - 1)); setComp(null); }} />
           <div className="-mx-5 mt-5 overflow-x-auto px-5" data-lenis-prevent>
             <table className="w-full min-w-[520px] text-sm">
               <thead>
@@ -423,7 +428,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
               <tbody>
                 {mensal.map((m, i) => {
                   const sobra = m.entradas - m.imposto - m.saidas;
-                  const vazio = !m.entradas && !m.saidas;
+                  const vazio = !m.entradas && !m.saidas && !m.imposto;
                   return (
                     <tr key={m.chave} onClick={() => { setFaixa(faixaMes(ano, i)); setComp(null); }}
                       className={`cursor-pointer border-t border-[var(--line)] transition-colors hover:bg-white/[.03] ${mesAtivo?.ano === ano && mesAtivo.mes === i ? "bg-[var(--accent)]/10" : ""} ${vazio ? "text-[var(--muted)]" : ""}`}>

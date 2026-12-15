@@ -115,12 +115,21 @@ export const ehMes = (v: unknown): v is string => typeof v === "string" && /^\d{
 
 export function limparImposto(raw: unknown): Imposto | null {
   const o = (raw ?? {}) as Record<string, unknown>;
-  const valor = typeof o.valor === "number" && isFinite(o.valor) ? Math.round(o.valor) : 0;
-  if (!ehMes(o.mes) || valor <= 0 || valor > 100_000_000_000) return null;
+  const num = (v: unknown) => (typeof v === "number" && isFinite(v) && v > 0 ? Math.min(Math.round(v), 100_000_000_000) : 0);
+  const temPartes = ["impostos", "honorarios", "inss"].some((k) => typeof o[k] === "number");
+  // registro antigo (só "valor"): tudo vai pra "impostos"
+  const impostos = temPartes ? num(o.impostos) : num(o.valor);
+  const honorarios = temPartes ? num(o.honorarios) : 0;
+  const inss = temPartes ? num(o.inss) : 0;
+  const valor = impostos + honorarios + inss;
+  if (!ehMes(o.mes) || valor <= 0) return null;
   const pagoEm = str(o.pagoEm, 10);
   return {
     mes: o.mes,
     valor,
+    impostos,
+    honorarios,
+    inss,
     pagoEm: ehData(pagoEm) ? pagoEm : "",
     comprovante: caminhoValido(o.comprovante) ? o.comprovante : "",
     obs: str(o.obs, 300),
@@ -217,7 +226,7 @@ function limpar(raw: unknown): Dados {
       const v = typeof r.imposto === "number" && isFinite(r.imposto) ? Math.round(r.imposto) : 0;
       if (v > 0 && typeof r.data === "string" && ehData(r.data)) soma.set(r.data.slice(0, 7), (soma.get(r.data.slice(0, 7)) ?? 0) + v);
     }
-    impostos = [...soma].map(([mes, valor]) => ({ mes, valor, pagoEm: "", comprovante: "", obs: "", criadoEm: new Date().toISOString() }));
+    impostos = [...soma].map(([mes, valor]) => ({ mes, valor, impostos: valor, honorarios: 0, inss: 0, pagoEm: "", comprovante: "", obs: "", criadoEm: new Date().toISOString() }));
   }
   impostos.sort((a, b) => a.mes.localeCompare(b.mes));
   const relMes = new Map<string, Relatorio>();

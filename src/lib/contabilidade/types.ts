@@ -30,7 +30,10 @@ export type Lancamento = {
 // Imposto é pago de uma vez por mês (não por recebimento): um registro por mês.
 export type Imposto = {
   mes: string; // AAAA-MM (mês de referência)
-  valor: number; // centavos
+  valor: number; // centavos: total = impostos + honorarios + inss (conta como saída)
+  impostos: number; // centavos
+  honorarios: number; // centavos (contador)
+  inss: number; // centavos
   pagoEm: string; // AAAA-MM-DD (dia que pagou)
   comprovante: string;
   obs: string;

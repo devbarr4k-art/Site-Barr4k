@@ -7,7 +7,10 @@ import { brl, brlCurto } from "@/lib/contabilidade/types";
 export type Fatia = { id: string; nome: string; cor: string; valor: number };
 
 /** Pizza (rosca) com legenda: valor e % de cada fatia. Passar o dedo/mouse destaca a fatia. */
-export function Pizza({ titulo, fatias, total, vazio, onAbrir }: { titulo: string; fatias: Fatia[]; total: number; vazio: string; onAbrir?: (id: string) => void }) {
+export function Pizza({ titulo, fatias, total, vazio, onAbrir, centro }: {
+  titulo: string; fatias: Fatia[]; total: number; vazio: string; onAbrir?: (id: string) => void;
+  centro?: { rotulo: string; valor: number; cor?: string }; // o que mostra no meio no lugar do total
+}) {
   const [ativa, setAtiva] = useState<string | null>(null);
   const R = 42, C = 2 * Math.PI * R;
   let acc = 0;
@@ -42,8 +45,8 @@ export function Pizza({ titulo, fatias, total, vazio, onAbrir }: { titulo: strin
         </svg>
         <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
           <div>
-            <div className="text-[11px] uppercase tracking-wide text-[var(--muted)]">{sel ? sel.nome : "Total"}</div>
-            <div className="text-lg font-black">{brlCurto(sel ? sel.valor : total)}</div>
+            <div className="max-w-28 truncate text-[11px] uppercase tracking-wide text-[var(--muted)]">{sel ? sel.nome : centro ? centro.rotulo : "Total"}</div>
+            <div className="text-lg font-black" style={!sel && centro?.cor ? { color: centro.cor } : undefined}>{brlCurto(sel ? sel.valor : centro ? centro.valor : total)}</div>
             {sel && total > 0 && <div className="text-xs text-[var(--muted)]">{pct(sel.valor, total)}</div>}
           </div>
         </div>
@@ -91,7 +94,7 @@ export function Barras({ dados, ativo, onEscolher }: { dados: Barra[]; ativo?: s
           <button
             key={d.chave}
             onClick={() => onEscolher?.(d.chave)}
-            title={`${d.rotulo}: recebido ${brl(d.entradas)} · saídas ${brl(d.saidas)} · imposto ${brl(d.imposto)}`}
+            title={`${d.rotulo}: recebido ${brl(d.entradas)} · saídas ${brl(d.saidas)}${d.imposto ? ` (com ${brl(d.imposto)} de imposto)` : ""}`}
             className={`group flex h-full flex-1 flex-col justify-end rounded-lg px-0.5 pt-2 transition-colors hover:bg-white/5 ${ativo === d.chave ? "bg-white/[.06]" : ""}`}
           >
             <div className="flex h-full items-end justify-center gap-[3px]">
