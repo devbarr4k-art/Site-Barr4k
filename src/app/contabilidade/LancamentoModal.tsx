@@ -8,11 +8,10 @@ import { centavosParaCampo, enviarComprovante, linkComprovante } from "./comprov
 export type Rascunho = Partial<Lancamento> & { tipo: Tipo };
 
 export default function LancamentoModal({
-  inicial, categorias, origens, onFechar, onSalvar, onNovaCategoria, onApagarCategoria,
+  inicial, categorias, onFechar, onSalvar, onNovaCategoria, onApagarCategoria,
 }: {
   inicial: Rascunho;
   categorias: Categoria[];
-  origens: string[];
   onFechar: () => void;
   onSalvar: (l: Rascunho, repetir: number) => Promise<void>;
   /** Cria a categoria e já salva (fica pra todos os próximos lançamentos); devolve o id */
@@ -28,7 +27,8 @@ export default function LancamentoModal({
     try { return localStorage.getItem("ct-conta") === "pf" ? "pf" : "pj"; } catch { return "pj"; }
   });
   const [valor, setValor] = useState(centavosParaCampo(inicial.valor));
-  const [origem, setOrigem] = useState(inicial.origem ?? "");
+  // "Empresa / origem" saiu do formulário (a categoria faz esse papel); lançamentos antigos mantêm o que tinham
+  const origem = inicial.origem ?? "";
   const [descricao, setDescricao] = useState(inicial.descricao ?? "");
   const [data, setData] = useState(inicial.data ?? hojeISO());
   const [obs, setObs] = useState(inicial.obs ?? "");
@@ -157,13 +157,6 @@ export default function LancamentoModal({
                 onBlur={() => v && setValor(centavosParaCampo(v))}
                 className="w-full bg-transparent py-3 text-3xl font-black outline-none" style={{ color: cor }} />
             </div>
-          </label>
-
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{entrada ? "Empresa / origem" : "Pra quem / onde"}</span>
-            <input list="ct-origens" value={origem} onChange={(e) => setOrigem(e.target.value)} maxLength={60}
-              placeholder={entrada ? "Ex.: CSGOBig, Ryvon, Twitch..." : "Ex.: editor, aluguel, iFood..."} className="ct-field" />
-            <datalist id="ct-origens">{origens.map((o) => <option key={o} value={o} />)}</datalist>
           </label>
 
 

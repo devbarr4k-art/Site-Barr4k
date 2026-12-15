@@ -67,7 +67,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   const [modal, setModal] = useState<Rascunho | null>(null);
   const [impostoMes, setImpostoMes] = useState<string | null>(null); // janela "Imposto do mês" aberta nesse mês
   const [categoriasAberto, setCategoriasAberto] = useState(false);
-  const [pizzaEntrada, setPizzaEntrada] = useState<"origem" | "categoria" | "conta">("origem");
+  const [pizzaEntrada, setPizzaEntrada] = useState<"categoria" | "conta">("categoria");
   // Conta olhada: tudo, só a empresa (Barr4k Produções) ou só a pessoa física
   const [contaFiltro, setContaFiltro] = useState<"todas" | Conta>("todas");
   const lancs = useMemo(() => (contaFiltro === "todas" ? dados.lancamentos : dados.lancamentos.filter((l) => l.conta === contaFiltro)), [dados.lancamentos, contaFiltro]);
@@ -110,10 +110,8 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   // ---------- Gráficos ----------
   const entradas = doPeriodo.filter((l) => l.tipo === "entrada");
   const saidas = doPeriodo.filter((l) => l.tipo === "saida");
-  const porPizza = contaFiltro !== "todas" && pizzaEntrada === "conta" ? "origem" : pizzaEntrada;
-  const fatiasEntrada = porPizza === "origem"
-    ? fatiar(entradas, (l) => ({ id: l.origem.trim().toLowerCase() || "__sem", nome: l.origem.trim() || "Sem empresa" }))
-    : porPizza === "conta"
+  const porPizza = contaFiltro !== "todas" && pizzaEntrada === "conta" ? "categoria" : pizzaEntrada;
+  const fatiasEntrada = porPizza === "conta"
       ? fatiar(entradas, (l) => ({ id: l.conta, nome: CONTAS[l.conta].curto, cor: l.conta === "pj" ? "#8b3dff" : "#22d3ee" }))
       : fatiar(entradas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
   const fatiasSaida = fatiar(saidas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
@@ -148,7 +146,6 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   }, [itens, filtro, busca, cat]);
   const pag = usePagination(lista, 10);
 
-  const origens = useMemo(() => [...new Set(dados.lancamentos.map((l) => l.origem.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")), [dados.lancamentos]);
 
   // ---------- Servidor ----------
   const enviar = async (body: object) => {
@@ -232,11 +229,11 @@ export default function Painel({ inicial }: { inicial: Dados }) {
 
   const exportar = () => {
     const linhas = [
-      ["Data", "Tipo", "Quem recebeu/pagou", "Empresa/origem", "Categoria", "Descrição", "Valor", "Observação"],
+      ["Data", "Tipo", "Quem recebeu/pagou", "Categoria", "Descrição", "Valor", "Observação"],
       ...itens.map((it) => it.kind === "l"
-        ? [dataBR(it.l.data), it.l.tipo === "entrada" ? "Recebimento" : "Saída", CONTAS[it.l.conta].nome, it.l.origem, cat(it.l.categoria).nome, it.l.descricao,
+        ? [dataBR(it.l.data), it.l.tipo === "entrada" ? "Recebimento" : "Saída", CONTAS[it.l.conta].nome, cat(it.l.categoria).nome, [it.l.origem, it.l.descricao].filter(Boolean).join(" · "),
            ((it.l.tipo === "entrada" ? it.l.valor : -it.l.valor) / 100).toFixed(2).replace(".", ","), it.l.obs]
-        : [it.i.pagoEm ? dataBR(it.i.pagoEm) : nomeMes(it.i.mes), "Imposto", CONTAS.pj.nome, "", "Imposto", `Imposto de ${nomeMes(it.i.mes)}`,
+        : [it.i.pagoEm ? dataBR(it.i.pagoEm) : nomeMes(it.i.mes), "Imposto", CONTAS.pj.nome, "Imposto", `Imposto de ${nomeMes(it.i.mes)}`,
            (-it.i.valor / 100).toFixed(2).replace(".", ","), it.i.obs]),
     ];
     const csv = "﻿" + linhas.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
@@ -343,7 +340,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="ct-title text-base">Recebimentos</h2>
               <div className="flex rounded-lg bg-[var(--bg)] p-0.5 text-xs">
-                {([["origem", "Empresa"], ["categoria", "Categoria"], ["conta", "Quem recebeu"]] as const).filter(([k]) => k !== "conta" || contaFiltro === "todas").map(([k, n]) => (
+                {([["categoria", "Categoria"], ["conta", "Quem recebeu"]] as const).filter(([k]) => k !== "conta" || contaFiltro === "todas").map(([k, n]) => (
                   <button key={k} onClick={() => setPizzaEntrada(k)} className={`whitespace-nowrap rounded-md px-2.5 py-1 font-semibold ${porPizza === k ? "bg-[var(--card-2)] text-[var(--text)]" : "text-[var(--muted)]"}`}>{n}</button>
                 ))}
               </div>
@@ -466,11 +463,11 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                     </span>
                     <button onClick={() => setModal(l)} className="min-w-0 flex-1 text-left">
                       <div className="flex items-center gap-1.5 truncate font-semibold">
-                        {l.origem || l.descricao || c.nome}
+                        {c.nome}
                         {l.comprovante && <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-label="Tem comprovante" />}
                       </div>
                       <div className="truncate text-xs text-[var(--muted)]">
-                        {dataBR(l.data)} · {CONTAS[l.conta].curto} · {c.nome}{l.origem && l.descricao ? ` · ${l.descricao}` : ""}
+                        {dataBR(l.data)} · {CONTAS[l.conta].curto}{l.origem ? ` · ${l.origem}` : ""}{l.descricao ? ` · ${l.descricao}` : ""}
                       </div>
                     </button>
                     <div className="text-right">
@@ -499,7 +496,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         <button onClick={() => setImpostoMes(mesDoBotao)} className="ct-ghost px-3.5" aria-label="Imposto do mês"><Receipt className="h-4 w-4 text-[#e879f9]" /></button>
       </div>
 
-      {modal && <LancamentoModal inicial={modal} categorias={dados.categorias} origens={origens} onFechar={() => setModal(null)} onSalvar={salvar} onNovaCategoria={novaCategoria} onApagarCategoria={apagarCategoria} />}
+      {modal && <LancamentoModal inicial={modal} categorias={dados.categorias} onFechar={() => setModal(null)} onSalvar={salvar} onNovaCategoria={novaCategoria} onApagarCategoria={apagarCategoria} />}
       {impostoMes && (
         <ImpostoModal mesInicial={impostoMes} impostos={dados.impostos} hoje={hoje} onFechar={() => setImpostoMes(null)} onSalvar={salvarImposto} onExcluir={excluirImposto} />
       )}
