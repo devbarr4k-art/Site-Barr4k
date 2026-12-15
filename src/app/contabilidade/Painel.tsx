@@ -13,13 +13,12 @@ import { brl, CORES, hojeISO, type Categoria, type Dados, type Lancamento, type 
 import { Barras, pct, Pizza, type Barra, type Fatia } from "./Graficos";
 import LancamentoModal, { type Rascunho } from "./LancamentoModal";
 import CategoriasModal from "./CategoriasModal";
+import Calendario from "./Calendario";
+import { dentro, desloca, faixaAno, faixaMes, MESES, MESES_CURTO, mesInteiro, modoDe, nomeFaixa, type Faixa, type Modo } from "./periodo";
 
-const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-const MESES_CURTO = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const chaveMes = (ano: number, mes: number) => `${ano}-${String(mes + 1).padStart(2, "0")}`;
 const dataBR = (iso: string) => iso.split("-").reverse().join("/");
 
-type Modo = "mes" | "ano";
 type Totais = { entradas: number; saidas: number; imposto: number; saldo: number };
 
 function totais(ls: Lancamento[]): Totais {
@@ -53,9 +52,8 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   const { data: session } = useSession();
   const [dados, setDados] = useState(inicial);
   const hoje = hojeISO();
-  const [modo, setModo] = useState<Modo>("mes");
-  const [ano, setAno] = useState(Number(hoje.slice(0, 4)));
-  const [mes, setMes] = useState(Number(hoje.slice(5, 7)) - 1);
+  // período mostrado: mês, ano ou qualquer intervalo de dias escolhido no calendário
+  const [faixa, setFaixa] = useState<Faixa>(() => faixaMes(Number(hoje.slice(0, 4)), Number(hoje.slice(5, 7)) - 1));
   const [modal, setModal] = useState<Rascunho | null>(null);
   const [categoriasAberto, setCategoriasAberto] = useState(false);
   const [pizzaEntrada, setPizzaEntrada] = useState<"origem" | "categoria">("origem");
@@ -66,33 +64,28 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   const cat = useCallback((id: string): Categoria => catPorId.get(id) ?? { id, nome: "—", tipo: "entrada", cor: "#64748b" }, [catPorId]);
 
   // ---------- Período ----------
-  const prefixo = modo === "mes" ? chaveMes(ano, mes) : String(ano);
-  // Período de comparação: por padrão o anterior; ele pode escolher qualquer outro no seletor "Comparar com"
-  const [comp, setComp] = useState<{ ano: number; mes: number } | null>(null);
-  const anterior = modo === "mes" ? (mes === 0 ? { ano: ano - 1, mes: 11 } : { ano, mes: mes - 1 }) : { ano: ano - 1, mes: 0 };
-  const cmp = comp ?? anterior;
-  const prefixoComp = modo === "mes" ? chaveMes(cmp.ano, cmp.mes) : String(cmp.ano);
-  const nomeComp = modo === "mes" ? `${MESES[cmp.mes]} ${cmp.ano}` : String(cmp.ano);
-  const nomeCompCurto = modo === "mes" ? `${MESES_CURTO[cmp.mes]}/${cmp.ano}` : String(cmp.ano);
-  const andarComp = (n: number) => {
-    if (modo === "ano") return setComp({ ano: cmp.ano + n, mes: 0 });
-    const d = new Date(cmp.ano, cmp.mes + n, 1);
-    setComp({ ano: d.getFullYear(), mes: d.getMonth() });
+  const modo: Modo = modoDe(faixa);
+  const ano = Number(faixa.de.slice(0, 4)); // ano da tabela "Valores mensais"
+  const mesAtivo = mesInteiro(faixa);
+  // Período de comparação: por padrão o anterior (mesmo tamanho); ele escolhe outro nas setas ou no calendário do "vs."
+  const [comp, setComp] = useState<Faixa | null>(null);
+  const cmp = comp ?? desloca(faixa, -1);
+  const nomeComp = nomeFaixa(cmp);
+  const nomeCompCurto = nomeFaixa(cmp, true);
+  const andarComp = (n: number) => setComp(desloca(cmp, n));
+  const trocarModo = (m: "mes" | "ano") => {
+    setComp(null);
+    const d = faixa.ate < hoje || faixa.de > hoje ? faixa.de : hoje; // fica no mês/ano onde ele estava
+    setFaixa(m === "mes" ? faixaMes(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1) : faixaAno(Number(d.slice(0, 4))));
   };
-  const trocarModo = (m: Modo) => { setModo(m); setComp(null); };
   const doPeriodo = useMemo(
-    () => dados.lancamentos.filter((l) => l.data.startsWith(prefixo)).sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm.localeCompare(a.criadoEm)),
-    [dados.lancamentos, prefixo],
+    () => dados.lancamentos.filter((l) => dentro(l.data, faixa)).sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm.localeCompare(a.criadoEm)),
+    [dados.lancamentos, faixa],
   );
   const t = totais(doPeriodo);
-  const tAntes = totais(dados.lancamentos.filter((l) => l.data.startsWith(prefixoComp)));
-  const nomePeriodo = modo === "mes" ? `${MESES[mes]} ${ano}` : String(ano);
-  const andar = (n: number) => {
-    if (modo === "ano") return setAno((a) => a + n);
-    const d = new Date(ano, mes + n, 1);
-    setAno(d.getFullYear());
-    setMes(d.getMonth());
-  };
+  const tAntes = totais(dados.lancamentos.filter((l) => dentro(l.data, cmp)));
+  const nomePeriodo = nomeFaixa(faixa);
+  const andar = (n: number) => setFaixa(desloca(faixa, n));
 
   // ---------- Gráficos ----------
   const entradas = doPeriodo.filter((l) => l.tipo === "entrada");
@@ -137,9 +130,9 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     await enviar({ acao: "salvar", lancamento: l, repetir });
     setModal(null);
     // pula pro mês do lançamento, pra ele ver o que acabou de pôr
-    if (l.data && !l.data.startsWith(prefixo)) {
-      setAno(Number(l.data.slice(0, 4)));
-      if (modo === "mes") setMes(Number(l.data.slice(5, 7)) - 1);
+    if (l.data && !dentro(l.data, faixa)) {
+      const [y, m] = [Number(l.data.slice(0, 4)), Number(l.data.slice(5, 7)) - 1];
+      setFaixa(modo === "ano" ? faixaAno(y) : faixaMes(y, m));
     }
   };
 
@@ -200,14 +193,14 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     const csv = "﻿" + linhas.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = `contabilidade-${prefixo}.csv`;
+    a.download = `contabilidade-${faixa.de}_a_${faixa.ate}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
 
   const novo = (tipo: Tipo) => {
-    // no mês atual a data é hoje; olhando outro mês, sugere o dia 1 dele
-    const data = hoje.startsWith(prefixo) ? hoje : modo === "mes" ? `${prefixo}-01` : hoje;
+    // se hoje está no período, a data é hoje; olhando outro período, sugere o 1º dia dele
+    const data = dentro(hoje, faixa) ? hoje : faixa.de;
     setModal({ tipo, data });
   };
 
@@ -237,7 +230,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className="grid grid-cols-2 rounded-xl border border-[var(--line)] bg-[var(--card)] p-1 text-sm">
-              {(["mes", "ano"] as Modo[]).map((m) => (
+              {(["mes", "ano"] as const).map((m) => (
                 <button key={m} onClick={() => trocarModo(m)} className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${modo === m ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"}`}>{m === "mes" ? "Mês" : "Ano"}</button>
               ))}
             </div>
@@ -245,6 +238,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
               <button onClick={() => andar(-1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Anterior"><ChevronLeft className="h-4 w-4" /></button>
               <span className="min-w-36 text-center font-bold capitalize">{nomePeriodo}</span>
               <button onClick={() => andar(1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Próximo"><ChevronRight className="h-4 w-4" /></button>
+              <Calendario valor={faixa} hoje={hoje} titulo="Escolher os dias" onAplicar={(f) => { setFaixa(f); setComp(null); }} />
             </div>
             {/* Comparar com (escolhe o mês/ano que quiser) */}
             <div className="flex w-full items-center gap-2 sm:w-auto">
@@ -253,10 +247,11 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                 <button onClick={() => andarComp(-1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Comparar com período anterior"><ChevronLeft className="h-4 w-4" /></button>
                 <span className="min-w-36 text-center font-bold capitalize text-[var(--muted)]" title="Período usado na comparação dos números">{nomeComp}</span>
                 <button onClick={() => andarComp(1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Comparar com período seguinte"><ChevronRight className="h-4 w-4" /></button>
+                <Calendario valor={cmp} hoje={hoje} titulo="Comparar com os dias" onAplicar={setComp} />
               </div>
               {comp && (
                 <button onClick={() => setComp(null)} className="text-xs font-semibold text-[var(--accent-2)] hover:underline" title="Voltar a comparar com o período anterior">
-                  {modo === "mes" ? "Mês anterior" : "Ano anterior"}
+                  {modo === "mes" ? "Mês anterior" : modo === "ano" ? "Ano anterior" : "Dias anteriores"}
                 </button>
               )}
             </div>
@@ -303,7 +298,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
               <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[var(--out)]" /> Saídas</span>
             </div>
           </div>
-          <Barras dados={mensal} ativo={modo === "mes" ? prefixo : undefined} onEscolher={(k) => { setModo("mes"); setMes(Number(k.slice(5, 7)) - 1); }} />
+          <Barras dados={mensal} ativo={mesAtivo ? chaveMes(mesAtivo.ano, mesAtivo.mes) : undefined} onEscolher={(k) => { setFaixa(faixaMes(ano, Number(k.slice(5, 7)) - 1)); setComp(null); }} />
           <div className="-mx-5 mt-5 overflow-x-auto px-5" data-lenis-prevent>
             <table className="w-full min-w-[520px] text-sm">
               <thead>
@@ -320,8 +315,8 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                   const sobra = m.entradas - m.imposto - m.saidas;
                   const vazio = !m.entradas && !m.saidas;
                   return (
-                    <tr key={m.chave} onClick={() => { setModo("mes"); setMes(i); }}
-                      className={`cursor-pointer border-t border-[var(--line)] transition-colors hover:bg-white/[.03] ${modo === "mes" && mes === i ? "bg-[var(--accent)]/10" : ""} ${vazio ? "text-[var(--muted)]" : ""}`}>
+                    <tr key={m.chave} onClick={() => { setFaixa(faixaMes(ano, i)); setComp(null); }}
+                      className={`cursor-pointer border-t border-[var(--line)] transition-colors hover:bg-white/[.03] ${mesAtivo?.ano === ano && mesAtivo.mes === i ? "bg-[var(--accent)]/10" : ""} ${vazio ? "text-[var(--muted)]" : ""}`}>
                       <td className="py-2.5 capitalize">{MESES[i]}</td>
                       <td className="py-2.5 text-right">{vazio ? "—" : brl(m.entradas)}</td>
                       <td className="py-2.5 text-right">{vazio ? "—" : brl(m.imposto)}</td>
