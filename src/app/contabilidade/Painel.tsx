@@ -114,6 +114,12 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   const fatiasEntrada = porPizza === "conta"
       ? fatiar(entradas, (l) => ({ id: l.conta, nome: CONTAS[l.conta].curto, cor: l.conta === "pj" ? "#8b3dff" : "#22d3ee" }))
       : fatiar(entradas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
+  // entradas × saídas (o imposto aparece à parte, também é dinheiro que saiu)
+  const fatiasBalanco: Fatia[] = [
+    { id: "entradas", nome: "Entradas", cor: "#34d399", valor: t.entradas },
+    { id: "saidas", nome: "Saídas", cor: "#f87171", valor: t.saidas },
+    { id: "imposto", nome: "Imposto", cor: "#e879f9", valor: t.imposto },
+  ].filter((f) => f.valor > 0);
   const fatiasSaida = fatiar(saidas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
 
   // Valores mensais do ano escolhido (tabela + barras)
@@ -335,21 +341,26 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         </section>
 
         {/* Pizzas */}
-        <section className="grid gap-3 lg:grid-cols-2">
-          <div className="ct-card min-w-0 p-5">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="ct-title text-base">Recebimentos</h2>
+        {/* 3 pizzas: entradas por categoria, saídas por categoria, entradas × saídas */}
+        <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="ct-card @container min-w-0 p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="ct-title text-base">Entradas</h2>
               <div className="flex rounded-lg bg-[var(--bg)] p-0.5 text-xs">
                 {([["categoria", "Categoria"], ["conta", "Quem recebeu"]] as const).filter(([k]) => k !== "conta" || contaFiltro === "todas").map(([k, n]) => (
                   <button key={k} onClick={() => setPizzaEntrada(k)} className={`whitespace-nowrap rounded-md px-2.5 py-1 font-semibold ${porPizza === k ? "bg-[var(--card-2)] text-[var(--text)]" : "text-[var(--muted)]"}`}>{n}</button>
                 ))}
               </div>
             </div>
-            <Pizza titulo="Recebimentos" fatias={fatiasEntrada} total={t.entradas} vazio={`Nenhum recebimento em ${nomePeriodo}.`} />
+            <Pizza titulo="Entradas" fatias={fatiasEntrada} total={t.entradas} vazio={`Nenhum recebimento em ${nomePeriodo}.`} />
           </div>
-          <div className="ct-card min-w-0 p-5">
-            <h2 className="ct-title mb-4 text-base">Saídas</h2>
+          <div className="ct-card @container min-w-0 p-5">
+            <h2 className="ct-title mb-4 flex min-h-7 items-center text-base">Saídas</h2>
             <Pizza titulo="Saídas" fatias={fatiasSaida} total={t.saidas} vazio={`Nenhuma saída em ${nomePeriodo}.`} />
+          </div>
+          <div className="ct-card @container min-w-0 p-5 md:col-span-2 xl:col-span-1">
+            <h2 className="ct-title mb-4 flex min-h-7 items-center text-base">Entradas × Saídas</h2>
+            <Pizza titulo="Entradas × Saídas" fatias={fatiasBalanco} total={t.entradas + t.saidas + t.imposto} vazio={`Nada lançado em ${nomePeriodo}.`} />
           </div>
         </section>
 

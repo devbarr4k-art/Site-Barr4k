@@ -13,7 +13,7 @@ export function Pizza({ titulo, fatias, total, vazio }: { titulo: string; fatias
   const sel = fatias.find((f) => f.id === ativa);
 
   return (
-    <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-5 @md:flex-row @md:items-center">
       <div className="relative mx-auto h-44 w-44 shrink-0">
         <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" role="img" aria-label={titulo}>
           <circle cx="50" cy="50" r={R} fill="none" stroke="var(--line)" strokeWidth="12" />
@@ -48,7 +48,7 @@ export function Pizza({ titulo, fatias, total, vazio }: { titulo: string; fatias
         </div>
       </div>
       {fatias.length === 0 ? (
-        <p className="text-sm text-[var(--muted)] sm:flex-1">{vazio}</p>
+        <p className="text-center text-sm text-[var(--muted)] @md:flex-1 @md:text-left">{vazio}</p>
       ) : (
         <ul className="flex flex-1 flex-col gap-1.5 text-sm">
           {fatias.map((f) => (
