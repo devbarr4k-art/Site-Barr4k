@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { acessoContabilidade } from "@/lib/contabilidade/auth";
-import { apagarComprovantes, comprovanteEmUso, ehMes, gravarDados, idValido, lerDados, limparCategorias, limparImposto, limparLancamento, novoId } from "@/lib/contabilidade/store";
+import { apagarComprovantes, comprovanteEmUso, ehMes, gravarDados, idValido, lerDados, limparCategorias, limparImposto, limparLancamento, limparRelatorio, novoId } from "@/lib/contabilidade/store";
 import { somaMeses, type Lancamento } from "@/lib/contabilidade/types";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +71,20 @@ export async function POST(req: Request) {
       const sai = d.impostos.find((x) => x.mes === body.mes);
       d.impostos = d.impostos.filter((x) => x.mes !== body.mes);
       if (sai?.comprovante && !comprovanteEmUso(d, sai.comprovante)) await apagarComprovantes([sai.comprovante]);
+    } else if (body.acao === "relatorio") {
+      // um relatório por mês: salvar de novo substitui; arquivos que saíram são apagados
+      const r = limparRelatorio(body.relatorio);
+      if (!r) return NextResponse.json({ error: "Anexe um arquivo ou escreva alguma coisa." }, { status: 400 });
+      const antes = d.relatorios.find((x) => x.mes === r.mes);
+      d.relatorios = [...d.relatorios.filter((x) => x.mes !== r.mes), { ...r, criadoEm: antes?.criadoEm ?? r.criadoEm }].sort((a, b) => a.mes.localeCompare(b.mes));
+      const saiu = (antes?.arquivos ?? []).map((a) => a.caminho).filter((c) => !comprovanteEmUso(d, c));
+      if (saiu.length) await apagarComprovantes(saiu);
+    } else if (body.acao === "excluirRelatorio") {
+      if (!ehMes(body.mes)) return NextResponse.json({ error: "Mês inválido." }, { status: 400 });
+      const sai = d.relatorios.find((x) => x.mes === body.mes);
+      d.relatorios = d.relatorios.filter((x) => x.mes !== body.mes);
+      const apagar = (sai?.arquivos ?? []).map((a) => a.caminho).filter((c) => !comprovanteEmUso(d, c));
+      if (apagar.length) await apagarComprovantes(apagar);
     } else {
       return NextResponse.json({ error: "Ação desconhecida." }, { status: 400 });
     }

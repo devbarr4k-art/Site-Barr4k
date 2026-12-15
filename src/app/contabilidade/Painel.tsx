@@ -5,14 +5,15 @@ import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
 import {
   ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, LogOut, Minus, Paperclip,
-  Building2, Pencil, Plus, Receipt, Search, Tags, Trash2, UserRound, Wallet, type LucideIcon,
+  Building2, ClipboardList, Pencil, Plus, Receipt, Search, Tags, Trash2, UserRound, Wallet, type LucideIcon,
 } from "lucide-react";
 import { useDialog } from "@/components/ui/Dialog";
 import Pagination, { usePagination } from "@/components/ui/Pagination";
-import { brl, CONTAS, CORES, hojeISO, type Conta, type Categoria, type Dados, type Imposto, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
+import { brl, CONTAS, CORES, hojeISO, type Conta, type Categoria, type Dados, type Imposto, type Relatorio, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
 import { linkComprovante } from "./comprovante";
 import { Barras, pct, Pizza, type Barra, type Fatia } from "./Graficos";
 import CategoriaDetalhe from "./CategoriaDetalhe";
+import RelatorioModal from "./RelatorioModal";
 import LancamentoModal, { type Rascunho } from "./LancamentoModal";
 import CategoriasModal from "./CategoriasModal";
 import Calendario from "./Calendario";
@@ -67,6 +68,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   const [faixa, setFaixa] = useState<Faixa>(() => faixaMes(Number(hoje.slice(0, 4)), Number(hoje.slice(5, 7)) - 1));
   const [modal, setModal] = useState<Rascunho | null>(null);
   const [catAberta, setCatAberta] = useState<string | null>(null); // categoria clicada (total de sempre)
+  const [relatorioMes, setRelatorioMes] = useState<string | null>(null); // janela "Relatório do mês" aberta nesse mês
   const [impostoMes, setImpostoMes] = useState<string | null>(null); // janela "Imposto do mês" aberta nesse mês
   const [categoriasAberto, setCategoriasAberto] = useState(false);
   const [pizzaEntrada, setPizzaEntrada] = useState<"categoria" | "conta">("categoria");
@@ -207,6 +209,36 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     }
   };
 
+  // ---------- Relatório do mês ----------
+  const relatorios = useMemo(() => [...(dados.relatorios ?? [])].sort((a, b) => b.mes.localeCompare(a.mes)), [dados.relatorios]);
+  const pagRel = usePagination(relatorios, 6);
+  const resumoDe = (mes: string) => {
+    const tt = totais(dados.lancamentos.filter((l) => l.data.startsWith(mes)));
+    return { entradas: tt.entradas, saidas: tt.saidas, imposto: dados.impostos.find((x) => x.mes === mes)?.valor ?? 0 };
+  };
+  const salvarRelatorio = async (r: Relatorio) => {
+    await enviar({ acao: "relatorio", relatorio: r });
+    setRelatorioMes(null);
+  };
+  const excluirRelatorio = async (mes: string) => {
+    const r = relatorios.find((x) => x.mes === mes);
+    if (!r) return false;
+    const ok = await dialog.confirm({
+      title: `Excluir o relatório de ${nomeMes(mes)}?`,
+      message: r.arquivos.length ? `${r.arquivos.length} arquivo(s) anexado(s) também serão apagados.` : "As anotações desse mês serão apagadas.",
+      confirmText: "Excluir",
+      tone: "danger",
+    });
+    if (!ok) return false;
+    try {
+      await enviar({ acao: "excluirRelatorio", mes });
+      return true;
+    } catch (e) {
+      dialog.error(e);
+      return false;
+    }
+  };
+
   const salvarImposto = async (i: Imposto) => {
     await enviar({ acao: "imposto", imposto: i });
     setImpostoMes(null);
@@ -325,6 +357,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
             <button onClick={() => novo("entrada")} className="ct-btn !bg-[var(--in)] !text-[#052e1f]"><Plus className="h-4 w-4" /> Adicionar recebimento</button>
             <button onClick={() => novo("saida")} className="ct-ghost"><Minus className="h-4 w-4 text-[var(--out)]" /> Saída</button>
             <button onClick={() => setImpostoMes(mesDoBotao)} className="ct-ghost"><Receipt className="h-4 w-4 text-[#e879f9]" /> Imposto</button>
+            <button onClick={() => setRelatorioMes(mesDoBotao)} className="ct-ghost"><ClipboardList className="h-4 w-4 text-[#22d3ee]" /> Relatório</button>
           </div>
         </div>
 
@@ -500,6 +533,36 @@ export default function Painel({ inicial }: { inicial: Dados }) {
           )}
           <Pagination page={pag.page} pageCount={pag.pageCount} total={pag.total} pageSize={pag.pageSize} setPage={pag.setPage} className="mt-4" />
         </section>
+
+        {/* Relatórios mensais */}
+        <section className="ct-card p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 className="ct-title text-base">Relatórios mensais</h2>
+            <button onClick={() => setRelatorioMes(mesDoBotao)} className="ct-ghost !py-1.5 text-sm"><Plus className="h-4 w-4" /> Relatório de {MESES_CURTO[Number(mesDoBotao.slice(5, 7)) - 1]}</button>
+          </div>
+          {relatorios.length === 0 ? (
+            <p className="py-6 text-center text-sm text-[var(--muted)]">Nenhum relatório ainda. Use o botão Relatório pra guardar o do mês.</p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {pagRel.pageItems.map((r) => (
+                <li key={r.mes}>
+                  <button onClick={() => setRelatorioMes(r.mes)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-white/5">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#22d3ee]/15 text-[#22d3ee]"><ClipboardList className="h-4 w-4" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold capitalize">Relatório de {nomeMes(r.mes)}</span>
+                      <span className="block truncate text-xs text-[var(--muted)]">
+                        {r.arquivos.length > 0 && <><Paperclip className="mr-0.5 inline h-3 w-3" />{r.arquivos.length} arquivo{r.arquivos.length > 1 ? "s" : ""}{r.texto ? " · " : ""}</>}
+                        {r.texto}
+                      </span>
+                    </span>
+                    <Pencil className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Pagination page={pagRel.page} pageCount={pagRel.pageCount} total={pagRel.total} pageSize={pagRel.pageSize} setPage={pagRel.setPage} className="mt-4" />
+        </section>
       </div>
 
       {/* Celular: botões fixos embaixo */}
@@ -507,6 +570,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         <button onClick={() => novo("entrada")} className="ct-btn flex-1 !bg-[var(--in)] py-3.5 !text-[#052e1f]"><Plus className="h-4 w-4" /> Recebimento</button>
         <button onClick={() => novo("saida")} className="ct-ghost px-4"><Minus className="h-4 w-4 text-[var(--out)]" /> Saída</button>
         <button onClick={() => setImpostoMes(mesDoBotao)} className="ct-ghost px-3.5" aria-label="Imposto do mês"><Receipt className="h-4 w-4 text-[#e879f9]" /></button>
+        <button onClick={() => setRelatorioMes(mesDoBotao)} className="ct-ghost px-3.5" aria-label="Relatório do mês"><ClipboardList className="h-4 w-4 text-[#22d3ee]" /></button>
       </div>
 
       {catAberta && (
@@ -516,6 +580,9 @@ export default function Painel({ inicial }: { inicial: Dados }) {
       {modal && <LancamentoModal inicial={modal} categorias={dados.categorias} onFechar={() => setModal(null)} onSalvar={salvar} onNovaCategoria={novaCategoria} onApagarCategoria={apagarCategoria} />}
       {impostoMes && (
         <ImpostoModal mesInicial={impostoMes} impostos={dados.impostos} hoje={hoje} onFechar={() => setImpostoMes(null)} onSalvar={salvarImposto} onExcluir={excluirImposto} />
+      )}
+      {relatorioMes && (
+        <RelatorioModal mesInicial={relatorioMes} relatorios={relatorios} resumoDe={resumoDe} onFechar={() => setRelatorioMes(null)} onSalvar={salvarRelatorio} onExcluir={excluirRelatorio} />
       )}
       {categoriasAberto && (
         <CategoriasModal categorias={dados.categorias} lancamentos={dados.lancamentos} onFechar={() => setCategoriasAberto(false)}

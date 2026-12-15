@@ -25,6 +25,6 @@ export async function enviarComprovante(file: File): Promise<string> {
   fd.append("arquivo", await reduzirImagem(file));
   const res = await fetch("/api/contabilidade/comprovante", { method: "POST", body: fd });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || "Não consegui enviar o comprovante.");
+  if (!res.ok) throw new Error(json.error || (res.status === 413 ? "Arquivo grande demais (máx. 4 MB)." : "Não consegui enviar o arquivo."));
   return json.caminho as string;
 }

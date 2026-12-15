@@ -3,7 +3,7 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { CORES, dadosVazios, ehData, type Categoria, type Dados, type Imposto, type Lancamento, type Tipo } from "./types";
+import { CORES, dadosVazios, ehData, type Categoria, type Dados, type Imposto, type Lancamento, type Relatorio, type Tipo } from "./types";
 
 // Os dados ficam num bucket PRIVADO do Supabase Storage ("contabilidade"), criado pelo próprio código
 // (não precisa rodar SQL). Só o servidor lê, com a service role, depois de conferir a senha.
@@ -128,18 +128,38 @@ export function limparImposto(raw: unknown): Imposto | null {
   };
 }
 
-/** Algum lançamento ou imposto ainda usa esse arquivo? (pra não apagar comprovante em uso) */
-export const comprovanteEmUso = (d: Dados, c: string) => d.lancamentos.some((x) => x.comprovante === c) || d.impostos.some((x) => x.comprovante === c);
+export function limparRelatorio(raw: unknown): Relatorio | null {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  if (!ehMes(o.mes)) return null;
+  const arquivos = (Array.isArray(o.arquivos) ? o.arquivos : [])
+    .map((a) => (a ?? {}) as Record<string, unknown>)
+    .filter((a) => caminhoValido(a.caminho))
+    .slice(0, 20)
+    .map((a) => ({ caminho: a.caminho as string, nome: str(a.nome, 120) || "arquivo" }));
+  const texto = str(o.texto, 5000);
+  if (!arquivos.length && !texto) return null;
+  const agora = new Date().toISOString();
+  return { mes: o.mes, arquivos, texto, criadoEm: str(o.criadoEm, 40) || agora, atualizadoEm: agora };
+}
 
-export const caminhoValido = (v: unknown): v is string => typeof v === "string" && /^c\/[a-z0-9-]{1,60}\.(jpg|png|webp|pdf)$/.test(v);
+/** Algum lançamento, imposto ou relatório ainda usa esse arquivo? (pra não apagar comprovante em uso) */
+export const comprovanteEmUso = (d: Dados, c: string) =>
+  d.lancamentos.some((x) => x.comprovante === c) || d.impostos.some((x) => x.comprovante === c) || d.relatorios.some((r) => r.arquivos.some((a) => a.caminho === c));
+
+export const caminhoValido = (v: unknown): v is string => typeof v === "string" && /^c\/[a-z0-9-]{1,60}\.(jpg|png|webp|pdf|xlsx|xls|csv|docx)$/.test(v);
 
 // ---------- Comprovantes (fotos/PDF), no mesmo bucket privado, em c/<id>.<ext> ----------
 const LOCAL_C = path.join(os.tmpdir(), "barr4k-contabilidade");
-export const TIPOS_COMPROVANTE: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
+export const TIPOS_COMPROVANTE: Record<string, string> = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
+  // relatório do contador também pode vir em planilha/Word
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx", "application/vnd.ms-excel": "xls", "text/csv": "csv",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+};
 
 export async function salvarComprovante(arquivo: Blob, tipo: string): Promise<string> {
   const ext = TIPOS_COMPROVANTE[tipo];
-  if (!ext) throw new Error("Envie uma imagem (JPG, PNG, WEBP) ou PDF.");
+  if (!ext) throw new Error("Envie imagem (JPG, PNG, WEBP), PDF, planilha (XLSX, CSV) ou Word (DOCX).");
   const nome = `c/${novoId()}.${ext}`;
   const bytes = Buffer.from(await arquivo.arrayBuffer());
   if (!naVercel()) {
@@ -200,5 +220,8 @@ function limpar(raw: unknown): Dados {
     impostos = [...soma].map(([mes, valor]) => ({ mes, valor, pagoEm: "", comprovante: "", obs: "", criadoEm: new Date().toISOString() }));
   }
   impostos.sort((a, b) => a.mes.localeCompare(b.mes));
-  return { categorias, lancamentos, impostos, atualizadoEm: str(o.atualizadoEm, 40) };
+  const relMes = new Map<string, Relatorio>();
+  if (Array.isArray(o.relatorios)) for (const x of o.relatorios.slice(0, 1200)) { const r = limparRelatorio(x); if (r) relMes.set(r.mes, { ...r, atualizadoEm: str((x as Record<string, unknown>).atualizadoEm, 40) || r.atualizadoEm }); }
+  const relatorios = [...relMes.values()].sort((a, b) => a.mes.localeCompare(b.mes));
+  return { categorias, lancamentos, impostos, relatorios, atualizadoEm: str(o.atualizadoEm, 40) };
 }

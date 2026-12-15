@@ -37,7 +37,17 @@ export type Imposto = {
   criadoEm: string;
 };
 
-export type Dados = { lancamentos: Lancamento[]; categorias: Categoria[]; impostos: Imposto[]; atualizadoEm: string };
+// Relatório do mês (o que o contador manda, prints, anotações): arquivos + texto, um registro por mês.
+export type Anexo = { caminho: string; nome: string };
+export type Relatorio = {
+  mes: string; // AAAA-MM
+  arquivos: Anexo[];
+  texto: string;
+  criadoEm: string;
+  atualizadoEm: string;
+};
+
+export type Dados = { lancamentos: Lancamento[]; categorias: Categoria[]; impostos: Imposto[]; relatorios: Relatorio[]; atualizadoEm: string };
 
 export const CORES = [
   "#8b3dff", "#b07cff", "#4f7bff", "#22d3ee", "#34d399", "#a3e635",
@@ -65,7 +75,7 @@ export const CATEGORIAS_PADRAO: Categoria[] = [
   { id: "outros-s", nome: "Outros", tipo: "saida", cor: "#94a3b8" },
 ];
 
-export const dadosVazios = (): Dados => ({ lancamentos: [], categorias: CATEGORIAS_PADRAO.map((c) => ({ ...c })), impostos: [], atualizadoEm: "" });
+export const dadosVazios = (): Dados => ({ lancamentos: [], categorias: CATEGORIAS_PADRAO.map((c) => ({ ...c })), impostos: [], relatorios: [], atualizadoEm: "" });
 
 // ---------- Datas ----------
 export const hojeISO = () => {
