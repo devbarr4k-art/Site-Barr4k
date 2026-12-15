@@ -8,7 +8,7 @@ import Painel from "./Painel";
 // Só abre com login da Twitch nas contas do painel admin (src/lib/admins.ts).
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: "contabilidade · barr4k",
+  title: "Contabilidade · barr4k",
   robots: { index: false, follow: false },
 };
 
