@@ -99,6 +99,7 @@ export function limparLancamento(raw: unknown, cats: Categoria[]): Lancamento | 
   return {
     id: idValido(o.id) ? o.id : novoId(),
     tipo: t,
+    conta: o.conta === "pf" ? "pf" : "pj", // lançamentos antigos (sem conta) ficam na empresa
     valor,
     descricao: str(o.descricao, 80),
     origem: str(o.origem, 60),

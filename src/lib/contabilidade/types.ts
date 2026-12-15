@@ -3,11 +3,20 @@
 
 export type Tipo = "entrada" | "saida";
 
+// "Quem recebeu?" (ou quem pagou): a empresa (notas, paga imposto) ou ele como pessoa física (aluguel, coisas pontuais).
+// As categorias ficam por baixo, como subcategorias.
+export type Conta = "pj" | "pf";
+export const CONTAS: Record<Conta, { nome: string; curto: string }> = {
+  pj: { nome: "BARR4K PRODUÇÕES LTDA", curto: "Barr4k Produções" },
+  pf: { nome: "PESSOA FÍSICA", curto: "Pessoa Física" },
+};
+
 export type Categoria = { id: string; nome: string; tipo: Tipo; cor: string };
 
 export type Lancamento = {
   id: string;
   tipo: Tipo;
+  conta: Conta;
   valor: number; // centavos
   descricao: string;
   origem: string; // empresa / de onde veio (ou pra quem foi, nas saídas)

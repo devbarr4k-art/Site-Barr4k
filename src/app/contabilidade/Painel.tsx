@@ -5,11 +5,11 @@ import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
 import {
   ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, LogOut, Minus, Paperclip,
-  Pencil, Plus, Receipt, Search, Tags, Trash2, Wallet, type LucideIcon,
+  Building2, Pencil, Plus, Receipt, Search, Tags, Trash2, UserRound, Wallet, type LucideIcon,
 } from "lucide-react";
 import { useDialog } from "@/components/ui/Dialog";
 import Pagination, { usePagination } from "@/components/ui/Pagination";
-import { brl, CORES, hojeISO, type Categoria, type Dados, type Imposto, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
+import { brl, CONTAS, CORES, hojeISO, type Conta, type Categoria, type Dados, type Imposto, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
 import { linkComprovante } from "./comprovante";
 import { Barras, pct, Pizza, type Barra, type Fatia } from "./Graficos";
 import LancamentoModal, { type Rascunho } from "./LancamentoModal";
@@ -67,7 +67,12 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   const [modal, setModal] = useState<Rascunho | null>(null);
   const [impostoMes, setImpostoMes] = useState<string | null>(null); // janela "Imposto do mês" aberta nesse mês
   const [categoriasAberto, setCategoriasAberto] = useState(false);
-  const [pizzaEntrada, setPizzaEntrada] = useState<"origem" | "categoria">("origem");
+  const [pizzaEntrada, setPizzaEntrada] = useState<"origem" | "categoria" | "conta">("origem");
+  // Conta olhada: tudo, só a empresa (Barr4k Produções) ou só a pessoa física
+  const [contaFiltro, setContaFiltro] = useState<"todas" | Conta>("todas");
+  const lancs = useMemo(() => (contaFiltro === "todas" ? dados.lancamentos : dados.lancamentos.filter((l) => l.conta === contaFiltro)), [dados.lancamentos, contaFiltro]);
+  // imposto é das notas da empresa: some quando olha só a pessoa física
+  const imps = useMemo(() => (contaFiltro === "pf" ? [] : dados.impostos), [dados.impostos, contaFiltro]);
   const [filtro, setFiltro] = useState<"todos" | Tipo>("todos");
   const [busca, setBusca] = useState("");
 
@@ -90,12 +95,12 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     setFaixa(m === "mes" ? faixaMes(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1) : faixaAno(Number(d.slice(0, 4))));
   };
   const doPeriodo = useMemo(
-    () => dados.lancamentos.filter((l) => dentro(l.data, faixa)).sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm.localeCompare(a.criadoEm)),
-    [dados.lancamentos, faixa],
+    () => lancs.filter((l) => dentro(l.data, faixa)).sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm.localeCompare(a.criadoEm)),
+    [lancs, faixa],
   );
-  const impostosPeriodo = useMemo(() => dados.impostos.filter((i) => mesDentro(i.mes, faixa)), [dados.impostos, faixa]);
+  const impostosPeriodo = useMemo(() => imps.filter((i) => mesDentro(i.mes, faixa)), [imps, faixa]);
   const t = comImposto(totais(doPeriodo), impostosPeriodo);
-  const tAntes = comImposto(totais(dados.lancamentos.filter((l) => dentro(l.data, cmp))), dados.impostos.filter((i) => mesDentro(i.mes, cmp)));
+  const tAntes = comImposto(totais(lancs.filter((l) => dentro(l.data, cmp))), imps.filter((i) => mesDentro(i.mes, cmp)));
   // mês que o botão de imposto abre: o mês olhado, ou o mês de hoje
   const mesDoBotao = mesAtivo ? chaveMes(mesAtivo.ano, mesAtivo.mes) : hoje.slice(0, 7);
   const impostoDoMes = mesAtivo ? dados.impostos.find((i) => i.mes === mesDoBotao) : undefined;
@@ -105,19 +110,22 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   // ---------- Gráficos ----------
   const entradas = doPeriodo.filter((l) => l.tipo === "entrada");
   const saidas = doPeriodo.filter((l) => l.tipo === "saida");
-  const fatiasEntrada = pizzaEntrada === "origem"
+  const porPizza = contaFiltro !== "todas" && pizzaEntrada === "conta" ? "origem" : pizzaEntrada;
+  const fatiasEntrada = porPizza === "origem"
     ? fatiar(entradas, (l) => ({ id: l.origem.trim().toLowerCase() || "__sem", nome: l.origem.trim() || "Sem empresa" }))
-    : fatiar(entradas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
+    : porPizza === "conta"
+      ? fatiar(entradas, (l) => ({ id: l.conta, nome: CONTAS[l.conta].curto, cor: l.conta === "pj" ? "#8b3dff" : "#22d3ee" }))
+      : fatiar(entradas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
   const fatiasSaida = fatiar(saidas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
 
   // Valores mensais do ano escolhido (tabela + barras)
   const mensal: Barra[] = useMemo(
     () => MESES_CURTO.map((rotulo, i) => {
       const k = chaveMes(ano, i);
-      const tt = totais(dados.lancamentos.filter((l) => l.data.startsWith(k)));
-      return { chave: k, rotulo, entradas: tt.entradas, saidas: tt.saidas, imposto: dados.impostos.find((x) => x.mes === k)?.valor ?? 0 };
+      const tt = totais(lancs.filter((l) => l.data.startsWith(k)));
+      return { chave: k, rotulo, entradas: tt.entradas, saidas: tt.saidas, imposto: imps.find((x) => x.mes === k)?.valor ?? 0 };
     }),
-    [dados.lancamentos, dados.impostos, ano],
+    [lancs, imps, ano],
   );
   const totalAno = mensal.reduce((a, m) => ({ entradas: a.entradas + m.entradas, saidas: a.saidas + m.saidas, imposto: a.imposto + m.imposto }), { entradas: 0, saidas: 0, imposto: 0 });
 
@@ -224,11 +232,11 @@ export default function Painel({ inicial }: { inicial: Dados }) {
 
   const exportar = () => {
     const linhas = [
-      ["Data", "Tipo", "Empresa/origem", "Categoria", "Descrição", "Valor", "Observação"],
+      ["Data", "Tipo", "Quem recebeu/pagou", "Empresa/origem", "Categoria", "Descrição", "Valor", "Observação"],
       ...itens.map((it) => it.kind === "l"
-        ? [dataBR(it.l.data), it.l.tipo === "entrada" ? "Recebimento" : "Saída", it.l.origem, cat(it.l.categoria).nome, it.l.descricao,
+        ? [dataBR(it.l.data), it.l.tipo === "entrada" ? "Recebimento" : "Saída", CONTAS[it.l.conta].nome, it.l.origem, cat(it.l.categoria).nome, it.l.descricao,
            ((it.l.tipo === "entrada" ? it.l.valor : -it.l.valor) / 100).toFixed(2).replace(".", ","), it.l.obs]
-        : [it.i.pagoEm ? dataBR(it.i.pagoEm) : nomeMes(it.i.mes), "Imposto", "", "Imposto", `Imposto de ${nomeMes(it.i.mes)}`,
+        : [it.i.pagoEm ? dataBR(it.i.pagoEm) : nomeMes(it.i.mes), "Imposto", CONTAS.pj.nome, "", "Imposto", `Imposto de ${nomeMes(it.i.mes)}`,
            (-it.i.valor / 100).toFixed(2).replace(".", ","), it.i.obs]),
     ];
     const csv = "﻿" + linhas.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
@@ -266,6 +274,17 @@ export default function Painel({ inicial }: { inicial: Dados }) {
             <button onClick={() => signOut({ callbackUrl: "/" })} className="ct-ghost text-sm max-sm:!px-2.5" aria-label="Sair"><LogOut className="h-4 w-4" /></button>
           </div>
         </header>
+
+        {/* Conta: tudo / Barr4k Produções LTDA / Pessoa Física */}
+        <div className="-mb-1 flex gap-1 overflow-x-auto rounded-xl border border-[var(--line)] bg-[var(--card)] p-1 text-sm sm:self-start" data-lenis-prevent>
+          {([["todas", "Tudo", Wallet], ["pj", CONTAS.pj.curto, Building2], ["pf", CONTAS.pf.curto, UserRound]] as const).map(([k, n, Icone]) => (
+            <button key={k} onClick={() => setContaFiltro(k)}
+              className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 font-semibold sm:px-3 transition-colors sm:flex-none ${contaFiltro === k ? "bg-[var(--accent)] text-white" : "text-[var(--muted)] hover:text-[var(--text)]"}`}>
+              <Icone className="hidden h-4 w-4 sm:block" />
+              <span className="sm:hidden">{k === "pj" ? "Barr4k LTDA" : n}</span><span className="hidden sm:inline">{n}</span>
+            </button>
+          ))}
+        </div>
 
         {/* Período + botões de adicionar */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -308,8 +327,8 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Kpi comp={nomeCompCurto} titulo="Recebido" valor={t.entradas} antes={tAntes.entradas} cor="var(--in)" Icone={ArrowDownLeft} />
           <Kpi comp={nomeCompCurto} titulo="Imposto pago" valor={t.imposto} antes={tAntes.imposto} cor="#e879f9" Icone={Receipt} inverso
-            extra={modo === "dias" ? "conta só meses inteiros" : t.entradas ? `${pct(t.imposto, t.entradas)} do recebido` : undefined}
-            acao={
+            extra={contaFiltro === "pf" ? "imposto fica na Barr4k Produções" : modo === "dias" ? "conta só meses inteiros" : t.entradas ? `${pct(t.imposto, t.entradas)} do recebido` : undefined}
+            acao={contaFiltro === "pf" ? undefined :
               <button onClick={() => setImpostoMes(mesDoBotao)} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#e879f9]/40 py-1.5 text-xs font-semibold text-[#f0abfc] transition-colors hover:border-[#e879f9] hover:bg-[#e879f9]/10">
                 {impostoDoMes ? <><Pencil className="h-3.5 w-3.5" /> Editar imposto</> : <><Plus className="h-3.5 w-3.5" /> Imposto de {MESES_CURTO[Number(mesDoBotao.slice(5, 7)) - 1]}</>}
               </button>
@@ -324,8 +343,8 @@ export default function Painel({ inicial }: { inicial: Dados }) {
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="ct-title text-base">Recebimentos</h2>
               <div className="flex rounded-lg bg-[var(--bg)] p-0.5 text-xs">
-                {([["origem", "Por empresa"], ["categoria", "Por categoria"]] as const).map(([k, n]) => (
-                  <button key={k} onClick={() => setPizzaEntrada(k)} className={`whitespace-nowrap rounded-md px-2.5 py-1 font-semibold ${pizzaEntrada === k ? "bg-[var(--card-2)] text-[var(--text)]" : "text-[var(--muted)]"}`}>{n}</button>
+                {([["origem", "Empresa"], ["categoria", "Categoria"], ["conta", "Quem recebeu"]] as const).filter(([k]) => k !== "conta" || contaFiltro === "todas").map(([k, n]) => (
+                  <button key={k} onClick={() => setPizzaEntrada(k)} className={`whitespace-nowrap rounded-md px-2.5 py-1 font-semibold ${porPizza === k ? "bg-[var(--card-2)] text-[var(--text)]" : "text-[var(--muted)]"}`}>{n}</button>
                 ))}
               </div>
             </div>
@@ -451,7 +470,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                         {l.comprovante && <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-label="Tem comprovante" />}
                       </div>
                       <div className="truncate text-xs text-[var(--muted)]">
-                        {dataBR(l.data)} · {c.nome}{l.origem && l.descricao ? ` · ${l.descricao}` : ""}
+                        {dataBR(l.data)} · {CONTAS[l.conta].curto} · {c.nome}{l.origem && l.descricao ? ` · ${l.descricao}` : ""}
                       </div>
                     </button>
                     <div className="text-right">

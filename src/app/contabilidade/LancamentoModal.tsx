@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Check, FileText, Paperclip, Plus, X } from "lucide-react";
-import { hojeISO, lerValor, type Categoria, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
+import { ArrowDownLeft, ArrowUpRight, Building2, Check, FileText, Paperclip, Plus, UserRound, X } from "lucide-react";
+import { CONTAS, hojeISO, lerValor, type Conta, type Categoria, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
 import { centavosParaCampo, enviarComprovante, linkComprovante } from "./comprovante";
 
 export type Rascunho = Partial<Lancamento> & { tipo: Tipo };
@@ -22,6 +22,11 @@ export default function LancamentoModal({
 }) {
   const editando = !!inicial.id;
   const [tipo, setTipo] = useState<Tipo>(inicial.tipo);
+  // Quem recebeu/pagou: num lançamento novo vem a última conta que ele usou
+  const [conta, setConta] = useState<Conta>(() => {
+    if (inicial.conta) return inicial.conta;
+    try { return localStorage.getItem("ct-conta") === "pf" ? "pf" : "pj"; } catch { return "pj"; }
+  });
   const [valor, setValor] = useState(centavosParaCampo(inicial.valor));
   const [origem, setOrigem] = useState(inicial.origem ?? "");
   const [descricao, setDescricao] = useState(inicial.descricao ?? "");
@@ -99,7 +104,8 @@ export default function LancamentoModal({
     setSalvando(true);
     setErro("");
     try {
-      await onSalvar({ ...inicial, tipo, valor: v, origem, descricao, data, obs, comprovante, categoria }, repetir);
+      try { localStorage.setItem("ct-conta", conta); } catch {}
+      await onSalvar({ ...inicial, tipo, conta, valor: v, origem, descricao, data, obs, comprovante, categoria }, repetir);
     } catch (err) {
       setErro((err as Error).message);
       setSalvando(false);
@@ -126,6 +132,20 @@ export default function LancamentoModal({
                 <Icone className="h-4 w-4" /> {nome}
               </button>
             ))}
+          </div>
+
+          {/* Quem recebeu? (conta maior; as categorias ficam por baixo) */}
+          <div>
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{tipo === "entrada" ? "Quem recebeu?" : "Quem pagou?"}</span>
+            <div className="grid grid-cols-2 gap-2">
+              {([["pj", Building2], ["pf", UserRound]] as const).map(([k, Icone]) => (
+                <button key={k} type="button" onClick={() => setConta(k)}
+                  className={`flex items-center gap-2.5 rounded-xl border px-3 py-3 text-left transition-colors ${conta === k ? "border-[var(--accent)] bg-[var(--accent)]/15" : "border-[var(--line)] bg-[var(--bg)] hover:border-[var(--accent)]/50"}`}>
+                  <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${conta === k ? "bg-[var(--accent)] text-white" : "bg-[var(--card-2)] text-[var(--muted)]"}`}><Icone className="h-4 w-4" /></span>
+                  <span className={`text-[13px] font-bold leading-tight ${conta === k ? "text-[var(--text)]" : "text-[var(--muted)]"}`}>{CONTAS[k].nome}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
           <label className="block">

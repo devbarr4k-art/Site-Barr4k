@@ -97,7 +97,7 @@ export default function ImpostoModal({ mesInicial, impostos, hoje, onFechar, onS
               <button type="button" onClick={() => setMes(somaMes(mes, 1))} className="grid h-9 w-9 place-items-center rounded-lg hover:bg-white/5" aria-label="Próximo mês"><ChevronRight className="h-4 w-4" /></button>
             </div>
             <span className="mt-1.5 block text-xs text-[var(--muted)]">
-              {existente ? <>Já tem <b className="text-[var(--text)]">{brl(existente.valor)}</b> lançado nesse mês. Salvar troca o valor.</> : "Um valor só por mês: o total que você pagou."}
+              Imposto das notas da BARR4K PRODUÇÕES LTDA. {existente ? <>Já tem <b className="text-[var(--text)]">{brl(existente.valor)}</b> lançado nesse mês. Salvar troca o valor.</> : "Um valor só por mês: o total que você pagou."}
             </span>
           </div>
 
