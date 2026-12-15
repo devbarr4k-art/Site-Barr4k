@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { acessoContabilidade } from "@/lib/contabilidade/auth";
-import { apagarComprovantes, gravarDados, idValido, lerDados, limparCategorias, limparLancamento, novoId } from "@/lib/contabilidade/store";
+import { apagarComprovantes, comprovanteEmUso, ehMes, gravarDados, idValido, lerDados, limparCategorias, limparImposto, limparLancamento, novoId } from "@/lib/contabilidade/store";
 import { somaMeses, type Lancamento } from "@/lib/contabilidade/types";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export async function GET() {
   }
 }
 
-// Uma rota só pra todas as mudanças: { acao: "salvar" | "excluir" | "categorias", ... }
+// Uma rota só pra todas as mudanças: { acao: "salvar" | "excluir" | "categorias" | "imposto" | "excluirImposto", ... }
 // Sempre lê a versão mais nova, aplica a mudança e grava; devolve tudo atualizado.
 export async function POST(req: Request) {
   if ((await acessoContabilidade()) !== "ok") return negado();
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
         const antes = d.lancamentos[idx];
         d.lancamentos[idx] = { ...l, criadoEm: antes.criadoEm };
         // trocou ou tirou o comprovante: apaga o arquivo antigo (se nenhum outro lançamento usa)
-        if (antes.comprovante && antes.comprovante !== l.comprovante && !d.lancamentos.some((x) => x.comprovante === antes.comprovante)) {
+        if (antes.comprovante && antes.comprovante !== l.comprovante && !comprovanteEmUso(d, antes.comprovante)) {
           await apagarComprovantes([antes.comprovante]);
         }
       } else {
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
       if (!idValido(body.id)) return NextResponse.json({ error: "Lançamento inválido." }, { status: 400 });
       const sai = d.lancamentos.find((x) => x.id === body.id);
       d.lancamentos = d.lancamentos.filter((x) => x.id !== body.id);
-      if (sai?.comprovante && !d.lancamentos.some((x) => x.comprovante === sai.comprovante)) await apagarComprovantes([sai.comprovante]);
+      if (sai?.comprovante && !comprovanteEmUso(d, sai.comprovante)) await apagarComprovantes([sai.comprovante]);
     } else if (body.acao === "categorias") {
       const cats = limparCategorias(body.categorias);
       // lançamentos de categoria apagada vão pra primeira categoria do mesmo tipo
@@ -59,6 +59,18 @@ export async function POST(req: Request) {
         cats.some((c) => c.id === l.categoria && c.tipo === l.tipo) ? l : { ...l, categoria: cats.find((c) => c.tipo === l.tipo)!.id },
       );
       d.categorias = cats;
+    } else if (body.acao === "imposto") {
+      // um imposto por mês: salvar de novo o mesmo mês substitui
+      const i = limparImposto(body.imposto);
+      if (!i) return NextResponse.json({ error: "Confira o mês e o valor do imposto." }, { status: 400 });
+      const antes = d.impostos.find((x) => x.mes === i.mes);
+      d.impostos = [...d.impostos.filter((x) => x.mes !== i.mes), { ...i, criadoEm: antes?.criadoEm ?? i.criadoEm }];
+      if (antes?.comprovante && antes.comprovante !== i.comprovante && !comprovanteEmUso(d, antes.comprovante)) await apagarComprovantes([antes.comprovante]);
+    } else if (body.acao === "excluirImposto") {
+      if (!ehMes(body.mes)) return NextResponse.json({ error: "Mês inválido." }, { status: 400 });
+      const sai = d.impostos.find((x) => x.mes === body.mes);
+      d.impostos = d.impostos.filter((x) => x.mes !== body.mes);
+      if (sai?.comprovante && !comprovanteEmUso(d, sai.comprovante)) await apagarComprovantes([sai.comprovante]);
     } else {
       return NextResponse.json({ error: "Ação desconhecida." }, { status: 400 });
     }

@@ -3,7 +3,7 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { CORES, dadosVazios, ehData, type Categoria, type Dados, type Lancamento, type Tipo } from "./types";
+import { CORES, dadosVazios, ehData, type Categoria, type Dados, type Imposto, type Lancamento, type Tipo } from "./types";
 
 // Os dados ficam num bucket PRIVADO do Supabase Storage ("contabilidade"), criado pelo próprio código
 // (não precisa rodar SQL). Só o servidor lê, com a service role, depois de conferir a senha.
@@ -102,7 +102,6 @@ export function limparLancamento(raw: unknown, cats: Categoria[]): Lancamento | 
     valor,
     descricao: str(o.descricao, 80),
     origem: str(o.origem, 60),
-    imposto: t === "entrada" && typeof o.imposto === "number" && isFinite(o.imposto) ? Math.max(0, Math.min(valor, Math.round(o.imposto))) : 0,
     comprovante: caminhoValido(o.comprovante) ? o.comprovante : "",
     categoria: cat.id,
     data,
@@ -110,6 +109,26 @@ export function limparLancamento(raw: unknown, cats: Categoria[]): Lancamento | 
     criadoEm: str(o.criadoEm, 40) || new Date().toISOString(),
   };
 }
+
+export const ehMes = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+
+export function limparImposto(raw: unknown): Imposto | null {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const valor = typeof o.valor === "number" && isFinite(o.valor) ? Math.round(o.valor) : 0;
+  if (!ehMes(o.mes) || valor <= 0 || valor > 100_000_000_000) return null;
+  const pagoEm = str(o.pagoEm, 10);
+  return {
+    mes: o.mes,
+    valor,
+    pagoEm: ehData(pagoEm) ? pagoEm : "",
+    comprovante: caminhoValido(o.comprovante) ? o.comprovante : "",
+    obs: str(o.obs, 300),
+    criadoEm: str(o.criadoEm, 40) || new Date().toISOString(),
+  };
+}
+
+/** Algum lançamento ou imposto ainda usa esse arquivo? (pra não apagar comprovante em uso) */
+export const comprovanteEmUso = (d: Dados, c: string) => d.lancamentos.some((x) => x.comprovante === c) || d.impostos.some((x) => x.comprovante === c);
 
 export const caminhoValido = (v: unknown): v is string => typeof v === "string" && /^c\/[a-z0-9-]{1,60}\.(jpg|png|webp|pdf)$/.test(v);
 
@@ -164,5 +183,21 @@ function limpar(raw: unknown): Dados {
     .slice(0, 50_000)
     .map((l) => limparLancamento(l, categorias))
     .filter((l): l is Lancamento => !!l);
-  return { categorias, lancamentos, atualizadoEm: str(o.atualizadoEm, 40) };
+  let impostos: Imposto[];
+  if (Array.isArray(o.impostos)) {
+    const porMes = new Map<string, Imposto>();
+    for (const x of o.impostos.slice(0, 1200)) { const i = limparImposto(x); if (i) porMes.set(i.mes, i); }
+    impostos = [...porMes.values()];
+  } else {
+    // dados antigos tinham "imposto" em cada recebimento: soma por mês e vira o imposto do mês
+    const soma = new Map<string, number>();
+    for (const x of Array.isArray(o.lancamentos) ? o.lancamentos : []) {
+      const r = (x ?? {}) as Record<string, unknown>;
+      const v = typeof r.imposto === "number" && isFinite(r.imposto) ? Math.round(r.imposto) : 0;
+      if (v > 0 && typeof r.data === "string" && ehData(r.data)) soma.set(r.data.slice(0, 7), (soma.get(r.data.slice(0, 7)) ?? 0) + v);
+    }
+    impostos = [...soma].map(([mes, valor]) => ({ mes, valor, pagoEm: "", comprovante: "", obs: "", criadoEm: new Date().toISOString() }));
+  }
+  impostos.sort((a, b) => a.mes.localeCompare(b.mes));
+  return { categorias, lancamentos, impostos, atualizadoEm: str(o.atualizadoEm, 40) };
 }

@@ -2,27 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Check, FileText, Paperclip, Plus, X } from "lucide-react";
-import { brl, hojeISO, lerValor, type Categoria, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
+import { hojeISO, lerValor, type Categoria, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
+import { centavosParaCampo, enviarComprovante, linkComprovante } from "./comprovante";
 
 export type Rascunho = Partial<Lancamento> & { tipo: Tipo };
-
-const centavosParaCampo = (c?: number) => (c ? (c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "");
-
-/** Reduz a foto (máx. 1600 px, JPEG) antes de enviar: comprovante continua legível e sobe rápido. */
-async function reduzirImagem(file: File): Promise<Blob> {
-  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
-  const img = await createImageBitmap(file).catch(() => null);
-  if (!img) return file;
-  const escala = Math.min(1, 1600 / Math.max(img.width, img.height));
-  const cv = document.createElement("canvas");
-  cv.width = Math.round(img.width * escala);
-  cv.height = Math.round(img.height * escala);
-  const ctx = cv.getContext("2d")!;
-  ctx.fillStyle = "#fff"; // PNG transparente não fica preto
-  ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.drawImage(img, 0, 0, cv.width, cv.height);
-  return new Promise((ok) => cv.toBlob((b) => ok(b ?? file), "image/jpeg", 0.85));
-}
 
 export default function LancamentoModal({
   inicial, categorias, origens, onFechar, onSalvar, onNovaCategoria, onApagarCategoria,
@@ -40,7 +23,6 @@ export default function LancamentoModal({
   const editando = !!inicial.id;
   const [tipo, setTipo] = useState<Tipo>(inicial.tipo);
   const [valor, setValor] = useState(centavosParaCampo(inicial.valor));
-  const [imposto, setImposto] = useState(centavosParaCampo(inicial.imposto));
   const [origem, setOrigem] = useState(inicial.origem ?? "");
   const [descricao, setDescricao] = useState(inicial.descricao ?? "");
   const [data, setData] = useState(inicial.data ?? hojeISO());
@@ -98,18 +80,12 @@ export default function LancamentoModal({
   };
 
   const v = lerValor(valor);
-  const imp = tipo === "entrada" ? lerValor(imposto) ?? 0 : 0;
 
   const enviarArquivo = async (file: File) => {
     setErro("");
     setEnviando(true);
     try {
-      const fd = new FormData();
-      fd.append("arquivo", await reduzirImagem(file));
-      const res = await fetch("/api/contabilidade/comprovante", { method: "POST", body: fd });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Não consegui enviar o comprovante.");
-      setComprovante(json.caminho);
+      setComprovante(await enviarComprovante(file));
     } catch (e) {
       setErro((e as Error).message);
     } finally {
@@ -120,11 +96,10 @@ export default function LancamentoModal({
   const salvar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!v) return setErro("Coloque o valor.");
-    if (imp > v) return setErro("O imposto não pode ser maior que o valor.");
     setSalvando(true);
     setErro("");
     try {
-      await onSalvar({ ...inicial, tipo, valor: v, imposto: imp, origem, descricao, data, obs, comprovante, categoria }, repetir);
+      await onSalvar({ ...inicial, tipo, valor: v, origem, descricao, data, obs, comprovante, categoria }, repetir);
     } catch (err) {
       setErro((err as Error).message);
       setSalvando(false);
@@ -171,23 +146,6 @@ export default function LancamentoModal({
             <datalist id="ct-origens">{origens.map((o) => <option key={o} value={o} />)}</datalist>
           </label>
 
-          {entrada && (
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Imposto pago <span className="normal-case tracking-normal">(opcional)</span></span>
-              <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3 focus-within:border-[var(--accent)]">
-                <span className="font-bold text-[var(--muted)]">R$</span>
-                <input inputMode="decimal" value={imposto} placeholder="0,00"
-                  onChange={(e) => setImposto(e.target.value.replace(/[^\d.,]/g, ""))}
-                  onBlur={() => imp && setImposto(centavosParaCampo(imp))}
-                  className="w-full bg-transparent py-2.5 outline-none" />
-              </div>
-              {v && imp > 0 && imp <= v ? (
-                <span className="mt-1.5 block text-xs text-[var(--muted)]">
-                  {((imp / v) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% de imposto · líquido <b className="text-[var(--in)]">{brl(v - imp)}</b>
-                </span>
-              ) : null}
-            </label>
-          )}
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
@@ -269,9 +227,9 @@ export default function LancamentoModal({
                   <span className="grid h-16 w-16 place-items-center rounded-lg bg-[var(--card-2)] text-[var(--muted)]"><FileText className="h-6 w-6" /></span>
                 ) : (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={`/api/contabilidade/comprovante?c=${encodeURIComponent(comprovante)}`} alt="Comprovante" className="h-16 w-16 rounded-lg object-cover" />
+                  <img src={linkComprovante(comprovante)} alt="Comprovante" className="h-16 w-16 rounded-lg object-cover" />
                 )}
-                <a href={`/api/contabilidade/comprovante?c=${encodeURIComponent(comprovante)}`} target="_blank" rel="noreferrer" className="flex-1 text-sm text-[var(--accent-2)] hover:underline">Ver comprovante</a>
+                <a href={linkComprovante(comprovante)} target="_blank" rel="noreferrer" className="flex-1 text-sm text-[var(--accent-2)] hover:underline">Ver comprovante</a>
                 <button type="button" onClick={() => arquivoRef.current?.click()} className="text-sm text-[var(--muted)] hover:text-[var(--text)]">Trocar</button>
                 <button type="button" onClick={() => setComprovante("")} className="grid h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--out)]" aria-label="Tirar comprovante"><X className="h-4 w-4" /></button>
               </div>

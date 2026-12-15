@@ -9,11 +9,13 @@ import {
 } from "lucide-react";
 import { useDialog } from "@/components/ui/Dialog";
 import Pagination, { usePagination } from "@/components/ui/Pagination";
-import { brl, CORES, hojeISO, type Categoria, type Dados, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
+import { brl, CORES, hojeISO, type Categoria, type Dados, type Imposto, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
+import { linkComprovante } from "./comprovante";
 import { Barras, pct, Pizza, type Barra, type Fatia } from "./Graficos";
 import LancamentoModal, { type Rascunho } from "./LancamentoModal";
 import CategoriasModal from "./CategoriasModal";
 import Calendario from "./Calendario";
+import ImpostoModal, { nomeMes } from "./ImpostoModal";
 import { dentro, desloca, faixaAno, faixaMes, MESES, MESES_CURTO, mesInteiro, modoDe, nomeFaixa, type Faixa, type Modo } from "./periodo";
 
 const chaveMes = (ano: number, mes: number) => `${ano}-${String(mes + 1).padStart(2, "0")}`;
@@ -21,13 +23,21 @@ const dataBR = (iso: string) => iso.split("-").reverse().join("/");
 
 type Totais = { entradas: number; saidas: number; imposto: number; saldo: number };
 
+/** Imposto é por mês: entra no período quando o mês inteiro está dentro dele */
+const mesDentro = (mes: string, f: Faixa) => { const m = faixaMes(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1); return m.de >= f.de && m.ate <= f.ate; };
+const comImposto = (t: Totais, imps: Imposto[]): Totais => {
+  const imposto = imps.reduce((a, i) => a + i.valor, 0);
+  return { ...t, imposto, saldo: t.entradas - imposto - t.saidas };
+};
+type Item = { kind: "l"; l: Lancamento; data: string } | { kind: "i"; i: Imposto; data: string };
+
 function totais(ls: Lancamento[]): Totais {
-  let entradas = 0, saidas = 0, imposto = 0;
+  let entradas = 0, saidas = 0;
   for (const l of ls) {
-    if (l.tipo === "entrada") { entradas += l.valor; imposto += l.imposto; }
+    if (l.tipo === "entrada") entradas += l.valor;
     else saidas += l.valor;
   }
-  return { entradas, saidas, imposto, saldo: entradas - imposto - saidas };
+  return { entradas, saidas, imposto: 0, saldo: entradas - saidas };
 }
 
 /** Junta por chave; mais de 7 fatias vira "Outros" no fim */
@@ -55,6 +65,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   // período mostrado: mês, ano ou qualquer intervalo de dias escolhido no calendário
   const [faixa, setFaixa] = useState<Faixa>(() => faixaMes(Number(hoje.slice(0, 4)), Number(hoje.slice(5, 7)) - 1));
   const [modal, setModal] = useState<Rascunho | null>(null);
+  const [impostoMes, setImpostoMes] = useState<string | null>(null); // janela "Imposto do mês" aberta nesse mês
   const [categoriasAberto, setCategoriasAberto] = useState(false);
   const [pizzaEntrada, setPizzaEntrada] = useState<"origem" | "categoria">("origem");
   const [filtro, setFiltro] = useState<"todos" | Tipo>("todos");
@@ -82,8 +93,12 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     () => dados.lancamentos.filter((l) => dentro(l.data, faixa)).sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm.localeCompare(a.criadoEm)),
     [dados.lancamentos, faixa],
   );
-  const t = totais(doPeriodo);
-  const tAntes = totais(dados.lancamentos.filter((l) => dentro(l.data, cmp)));
+  const impostosPeriodo = useMemo(() => dados.impostos.filter((i) => mesDentro(i.mes, faixa)), [dados.impostos, faixa]);
+  const t = comImposto(totais(doPeriodo), impostosPeriodo);
+  const tAntes = comImposto(totais(dados.lancamentos.filter((l) => dentro(l.data, cmp))), dados.impostos.filter((i) => mesDentro(i.mes, cmp)));
+  // mês que o botão de imposto abre: o mês olhado, ou o mês de hoje
+  const mesDoBotao = mesAtivo ? chaveMes(mesAtivo.ano, mesAtivo.mes) : hoje.slice(0, 7);
+  const impostoDoMes = mesAtivo ? dados.impostos.find((i) => i.mes === mesDoBotao) : undefined;
   const nomePeriodo = nomeFaixa(faixa);
   const andar = (n: number) => setFaixa(desloca(faixa, n));
 
@@ -100,20 +115,29 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     () => MESES_CURTO.map((rotulo, i) => {
       const k = chaveMes(ano, i);
       const tt = totais(dados.lancamentos.filter((l) => l.data.startsWith(k)));
-      return { chave: k, rotulo, entradas: tt.entradas, saidas: tt.saidas, imposto: tt.imposto };
+      return { chave: k, rotulo, entradas: tt.entradas, saidas: tt.saidas, imposto: dados.impostos.find((x) => x.mes === k)?.valor ?? 0 };
     }),
-    [dados.lancamentos, ano],
+    [dados.lancamentos, dados.impostos, ano],
   );
   const totalAno = mensal.reduce((a, m) => ({ entradas: a.entradas + m.entradas, saidas: a.saidas + m.saidas, imposto: a.imposto + m.imposto }), { entradas: 0, saidas: 0, imposto: 0 });
 
   // ---------- Lista ----------
+  // lançamentos + impostos do período, do mais novo pro mais antigo
+  const itens: Item[] = useMemo(() => [
+    ...doPeriodo.map((l): Item => ({ kind: "l", l, data: l.data })),
+    ...impostosPeriodo.map((i): Item => ({ kind: "i", i, data: i.pagoEm || faixaMes(Number(i.mes.slice(0, 4)), Number(i.mes.slice(5, 7)) - 1).ate })),
+  ].sort((a, b) => b.data.localeCompare(a.data)), [doPeriodo, impostosPeriodo]);
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return doPeriodo.filter((l) =>
-      (filtro === "todos" || l.tipo === filtro) &&
-      (!q || [l.descricao, l.origem, l.obs, cat(l.categoria).nome, brl(l.valor)].some((s) => s.toLowerCase().includes(q))),
-    );
-  }, [doPeriodo, filtro, busca, cat]);
+    return itens.filter((it) => {
+      if (it.kind === "i") {
+        return filtro !== "entrada" && (!q || ["imposto", nomeMes(it.i.mes), it.i.obs, brl(it.i.valor)].some((s) => s.toLowerCase().includes(q)));
+      }
+      const l = it.l;
+      return (filtro === "todos" || l.tipo === filtro) &&
+        (!q || [l.descricao, l.origem, l.obs, cat(l.categoria).nome, brl(l.valor)].some((s) => s.toLowerCase().includes(q)));
+    });
+  }, [itens, filtro, busca, cat]);
   const pag = usePagination(lista, 10);
 
   const origens = useMemo(() => [...new Set(dados.lancamentos.map((l) => l.origem.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")), [dados.lancamentos]);
@@ -170,6 +194,23 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     }
   };
 
+  const salvarImposto = async (i: Imposto) => {
+    await enviar({ acao: "imposto", imposto: i });
+    setImpostoMes(null);
+  };
+  const excluirImposto = async (mes: string) => {
+    const i = dados.impostos.find((x) => x.mes === mes);
+    if (!i) return false;
+    const ok = await dialog.confirm({
+      title: `Excluir o imposto de ${nomeMes(mes)}?`,
+      message: `${brl(i.valor)}.${i.comprovante ? " O comprovante também será apagado." : ""}`,
+      confirmText: "Excluir",
+      tone: "danger",
+    });
+    if (!ok) return false;
+    try { await enviar({ acao: "excluirImposto", mes }); return true; } catch (e) { dialog.error(e); return false; }
+  };
+
   const excluir = async (l: Lancamento) => {
     const ok = await dialog.confirm({
       title: "Excluir lançamento?",
@@ -183,12 +224,12 @@ export default function Painel({ inicial }: { inicial: Dados }) {
 
   const exportar = () => {
     const linhas = [
-      ["Data", "Tipo", "Empresa/origem", "Categoria", "Descrição", "Valor", "Imposto", "Líquido", "Observação"],
-      ...doPeriodo.map((l) => [
-        dataBR(l.data), l.tipo === "entrada" ? "Recebimento" : "Saída", l.origem, cat(l.categoria).nome, l.descricao,
-        (l.valor / 100).toFixed(2).replace(".", ","), (l.imposto / 100).toFixed(2).replace(".", ","),
-        ((l.tipo === "entrada" ? l.valor - l.imposto : -l.valor) / 100).toFixed(2).replace(".", ","), l.obs,
-      ]),
+      ["Data", "Tipo", "Empresa/origem", "Categoria", "Descrição", "Valor", "Observação"],
+      ...itens.map((it) => it.kind === "l"
+        ? [dataBR(it.l.data), it.l.tipo === "entrada" ? "Recebimento" : "Saída", it.l.origem, cat(it.l.categoria).nome, it.l.descricao,
+           ((it.l.tipo === "entrada" ? it.l.valor : -it.l.valor) / 100).toFixed(2).replace(".", ","), it.l.obs]
+        : [it.i.pagoEm ? dataBR(it.i.pagoEm) : nomeMes(it.i.mes), "Imposto", "", "Imposto", `Imposto de ${nomeMes(it.i.mes)}`,
+           (-it.i.valor / 100).toFixed(2).replace(".", ","), it.i.obs]),
     ];
     const csv = "﻿" + linhas.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
     const a = document.createElement("a");
@@ -220,7 +261,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button onClick={() => setCategoriasAberto(true)} className="ct-ghost text-sm max-sm:!px-2.5"><Tags className="h-4 w-4" /> <span className="hidden sm:inline">Categorias</span></button>
-            <button onClick={exportar} disabled={!doPeriodo.length} className="ct-ghost text-sm disabled:opacity-40 max-sm:!px-2.5"><Download className="h-4 w-4" /> <span className="hidden sm:inline">Planilha</span></button>
+            <button onClick={exportar} disabled={!itens.length} className="ct-ghost text-sm disabled:opacity-40 max-sm:!px-2.5"><Download className="h-4 w-4" /> <span className="hidden sm:inline">Planilha</span></button>
             <Link href="/" className="ct-ghost hidden text-sm sm:inline-flex">Site</Link>
             <button onClick={() => signOut({ callbackUrl: "/" })} className="ct-ghost text-sm max-sm:!px-2.5" aria-label="Sair"><LogOut className="h-4 w-4" /></button>
           </div>
@@ -259,13 +300,20 @@ export default function Painel({ inicial }: { inicial: Dados }) {
           <div className="hidden shrink-0 gap-2 self-start whitespace-nowrap sm:flex">
             <button onClick={() => novo("entrada")} className="ct-btn !bg-[var(--in)] !text-[#052e1f]"><Plus className="h-4 w-4" /> Adicionar recebimento</button>
             <button onClick={() => novo("saida")} className="ct-ghost"><Minus className="h-4 w-4 text-[var(--out)]" /> Saída</button>
+            <button onClick={() => setImpostoMes(mesDoBotao)} className="ct-ghost"><Receipt className="h-4 w-4 text-[#e879f9]" /> Imposto</button>
           </div>
         </div>
 
         {/* Números do período */}
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Kpi comp={nomeCompCurto} titulo="Recebido" valor={t.entradas} antes={tAntes.entradas} cor="var(--in)" Icone={ArrowDownLeft} />
-          <Kpi comp={nomeCompCurto} titulo="Imposto pago" valor={t.imposto} antes={tAntes.imposto} cor="#e879f9" Icone={Receipt} extra={t.entradas ? `${pct(t.imposto, t.entradas)} do recebido` : undefined} inverso />
+          <Kpi comp={nomeCompCurto} titulo="Imposto pago" valor={t.imposto} antes={tAntes.imposto} cor="#e879f9" Icone={Receipt} inverso
+            extra={modo === "dias" ? "conta só meses inteiros" : t.entradas ? `${pct(t.imposto, t.entradas)} do recebido` : undefined}
+            acao={
+              <button onClick={() => setImpostoMes(mesDoBotao)} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#e879f9]/40 py-1.5 text-xs font-semibold text-[#f0abfc] transition-colors hover:border-[#e879f9] hover:bg-[#e879f9]/10">
+                {impostoDoMes ? <><Pencil className="h-3.5 w-3.5" /> Editar imposto</> : <><Plus className="h-3.5 w-3.5" /> Imposto de {MESES_CURTO[Number(mesDoBotao.slice(5, 7)) - 1]}</>}
+              </button>
+            } />
           <Kpi comp={nomeCompCurto} titulo="Saídas" valor={t.saidas} antes={tAntes.saidas} cor="var(--out)" Icone={ArrowUpRight} inverso />
           <Kpi comp={nomeCompCurto} titulo="Sobrou" valor={t.saldo} antes={tAntes.saldo} cor={t.saldo >= 0 ? "var(--accent-2)" : "var(--out)"} Icone={Wallet} extra="recebido − imposto − saídas" destaque />
         </section>
@@ -356,7 +404,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
 
           {lista.length === 0 ? (
             <div className="grid place-items-center rounded-xl border border-dashed border-[var(--line)] px-4 py-12 text-center text-sm text-[var(--muted)]">
-              {doPeriodo.length ? "Nada encontrado com esse filtro." : (
+              {itens.length ? "Nada encontrado com esse filtro." : (
                 <div className="flex flex-col items-center gap-3">
                   <span>Nenhum lançamento em {nomePeriodo}.</span>
                   <button onClick={() => novo("entrada")} className="ct-btn text-sm"><Plus className="h-4 w-4" /> Adicionar recebimento</button>
@@ -365,7 +413,31 @@ export default function Painel({ inicial }: { inicial: Dados }) {
             </div>
           ) : (
             <ul className="flex flex-col">
-              {pag.pageItems.map((l) => {
+              {pag.pageItems.map((it) => {
+                if (it.kind === "i") {
+                  const i = it.i;
+                  return (
+                    <li key={`imp-${i.mes}`} className="group flex items-center gap-3 border-t border-[var(--line)] py-3 first:border-t-0">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e879f9]/15 text-[#e879f9]"><Receipt className="h-4 w-4" /></span>
+                      <button onClick={() => setImpostoMes(i.mes)} className="min-w-0 flex-1 text-left">
+                        <div className="flex items-center gap-1.5 truncate font-semibold capitalize">
+                          Imposto de {nomeMes(i.mes)}
+                          {i.comprovante && <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-label="Tem comprovante" />}
+                        </div>
+                        <div className="truncate text-xs text-[var(--muted)]">{i.pagoEm ? `pago em ${dataBR(i.pagoEm)}` : "imposto do mês"}{i.obs ? ` · ${i.obs}` : ""}</div>
+                      </button>
+                      <div className="text-right font-bold text-[#e879f9]">− {brl(i.valor)}</div>
+                      <div className="flex shrink-0 gap-0.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
+                        {i.comprovante && (
+                          <a href={linkComprovante(i.comprovante)} target="_blank" rel="noreferrer" className="hidden h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--text)] sm:grid" aria-label="Ver comprovante"><Receipt className="h-4 w-4" /></a>
+                        )}
+                        <button onClick={() => setImpostoMes(i.mes)} className="hidden h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--text)] sm:grid" aria-label="Editar"><Pencil className="h-4 w-4" /></button>
+                        <button onClick={() => excluirImposto(i.mes)} className="grid h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--out)]" aria-label="Excluir"><Trash2 className="h-4 w-4" /></button>
+                      </div>
+                    </li>
+                  );
+                }
+                const l = it.l;
                 const c = cat(l.categoria);
                 const entrada = l.tipo === "entrada";
                 return (
@@ -384,11 +456,10 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                     </button>
                     <div className="text-right">
                       <div className="font-bold" style={{ color: entrada ? "var(--in)" : "var(--out)" }}>{entrada ? "+" : "−"} {brl(l.valor)}</div>
-                      {l.imposto > 0 && <div className="text-xs text-[var(--muted)]">imposto {brl(l.imposto)}</div>}
                     </div>
                     <div className="flex shrink-0 gap-0.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
                       {l.comprovante && (
-                        <a href={`/api/contabilidade/comprovante?c=${encodeURIComponent(l.comprovante)}`} target="_blank" rel="noreferrer" className="hidden h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--text)] sm:grid" aria-label="Ver comprovante"><Receipt className="h-4 w-4" /></a>
+                        <a href={linkComprovante(l.comprovante)} target="_blank" rel="noreferrer" className="hidden h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--text)] sm:grid" aria-label="Ver comprovante"><Receipt className="h-4 w-4" /></a>
                       )}
                       <button onClick={() => setModal(l)} className="hidden h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--text)] sm:grid" aria-label="Editar"><Pencil className="h-4 w-4" /></button>
                       <button onClick={() => excluir(l)} className="grid h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--out)]" aria-label="Excluir"><Trash2 className="h-4 w-4" /></button>
@@ -405,10 +476,14 @@ export default function Painel({ inicial }: { inicial: Dados }) {
       {/* Celular: botões fixos embaixo */}
       <div className="fixed inset-x-0 bottom-0 z-40 flex gap-2 border-t border-[var(--line)] bg-[var(--bg)]/90 p-3 backdrop-blur sm:hidden">
         <button onClick={() => novo("entrada")} className="ct-btn flex-1 !bg-[var(--in)] py-3.5 !text-[#052e1f]"><Plus className="h-4 w-4" /> Recebimento</button>
-        <button onClick={() => novo("saida")} className="ct-ghost px-5"><Minus className="h-4 w-4 text-[var(--out)]" /> Saída</button>
+        <button onClick={() => novo("saida")} className="ct-ghost px-4"><Minus className="h-4 w-4 text-[var(--out)]" /> Saída</button>
+        <button onClick={() => setImpostoMes(mesDoBotao)} className="ct-ghost px-3.5" aria-label="Imposto do mês"><Receipt className="h-4 w-4 text-[#e879f9]" /></button>
       </div>
 
       {modal && <LancamentoModal inicial={modal} categorias={dados.categorias} origens={origens} onFechar={() => setModal(null)} onSalvar={salvar} onNovaCategoria={novaCategoria} onApagarCategoria={apagarCategoria} />}
+      {impostoMes && (
+        <ImpostoModal mesInicial={impostoMes} impostos={dados.impostos} hoje={hoje} onFechar={() => setImpostoMes(null)} onSalvar={salvarImposto} onExcluir={excluirImposto} />
+      )}
       {categoriasAberto && (
         <CategoriasModal categorias={dados.categorias} lancamentos={dados.lancamentos} onFechar={() => setCategoriasAberto(false)}
           onSalvar={async (c) => { await enviar({ acao: "categorias", categorias: c }); setCategoriasAberto(false); }} />
@@ -417,8 +492,8 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   );
 }
 
-function Kpi({ comp, titulo, valor, antes, cor, Icone, extra, inverso, destaque }: {
-  comp: string; titulo: string; valor: number; antes: number; cor: string; Icone: LucideIcon; extra?: string; inverso?: boolean; destaque?: boolean;
+function Kpi({ comp, titulo, valor, antes, cor, Icone, extra, inverso, destaque, acao }: {
+  acao?: React.ReactNode; comp: string; titulo: string; valor: number; antes: number; cor: string; Icone: LucideIcon; extra?: string; inverso?: boolean; destaque?: boolean;
 }) {
   const v = variacao(valor, antes);
   // subir é bom no recebido/sobrou; no imposto e nas saídas, subir é ruim
@@ -437,6 +512,7 @@ function Kpi({ comp, titulo, valor, antes, cor, Icone, extra, inverso, destaque 
         <span>{comp}: {brl(antes)}</span>
       </div>
       {extra && <div className="mt-0.5 text-xs text-[var(--muted)]/80">{extra}</div>}
+      {acao}
     </div>
   );
 }

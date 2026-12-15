@@ -11,7 +11,6 @@ export type Lancamento = {
   valor: number; // centavos
   descricao: string;
   origem: string; // empresa / de onde veio (ou pra quem foi, nas saídas)
-  imposto: number; // centavos de imposto pago sobre esse recebimento (só entradas)
   comprovante: string; // caminho do arquivo no bucket privado ("" = sem)
   categoria: string; // id da categoria
   data: string; // AAAA-MM-DD
@@ -19,7 +18,17 @@ export type Lancamento = {
   criadoEm: string;
 };
 
-export type Dados = { lancamentos: Lancamento[]; categorias: Categoria[]; atualizadoEm: string };
+// Imposto é pago de uma vez por mês (não por recebimento): um registro por mês.
+export type Imposto = {
+  mes: string; // AAAA-MM (mês de referência)
+  valor: number; // centavos
+  pagoEm: string; // AAAA-MM-DD (dia que pagou)
+  comprovante: string;
+  obs: string;
+  criadoEm: string;
+};
+
+export type Dados = { lancamentos: Lancamento[]; categorias: Categoria[]; impostos: Imposto[]; atualizadoEm: string };
 
 export const CORES = [
   "#8b3dff", "#b07cff", "#4f7bff", "#22d3ee", "#34d399", "#a3e635",
@@ -27,7 +36,7 @@ export const CORES = [
 ];
 
 // Categorias de partida, pensadas na rotina dele (parcerias, publis, afiliado, agência, sorteios...).
-// Imposto não é categoria: cada recebimento tem o campo "imposto pago".
+// Imposto não é categoria: é lançado à parte, um valor por mês ("Imposto de dezembro").
 // Ele pode renomear, trocar cor, criar e apagar na aba Categorias.
 export const CATEGORIAS_PADRAO: Categoria[] = [
   { id: "parceria", nome: "Parceria", tipo: "entrada", cor: "#8b3dff" },
@@ -47,7 +56,7 @@ export const CATEGORIAS_PADRAO: Categoria[] = [
   { id: "outros-s", nome: "Outros", tipo: "saida", cor: "#94a3b8" },
 ];
 
-export const dadosVazios = (): Dados => ({ lancamentos: [], categorias: CATEGORIAS_PADRAO.map((c) => ({ ...c })), atualizadoEm: "" });
+export const dadosVazios = (): Dados => ({ lancamentos: [], categorias: CATEGORIAS_PADRAO.map((c) => ({ ...c })), impostos: [], atualizadoEm: "" });
 
 // ---------- Datas ----------
 export const hojeISO = () => {
