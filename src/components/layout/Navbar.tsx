@@ -71,6 +71,9 @@ export default function Navbar() {
     };
   }, [isDropdownOpen]);
 
+  // barr4k.com/contabilidade é uma área privada com tela própria (sem menu do site)
+  if (pathname?.startsWith("/contabilidade")) return null;
+
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-[#050505] border-b border-purple-900/50 shadow-[0_4px_30px_rgba(0,0,0,0.5)]">
       <div className="max-w-7xl 2xl:max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">

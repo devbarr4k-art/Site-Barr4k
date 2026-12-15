@@ -268,3 +268,50 @@ input[type="number"] {
   background-image: conic-gradient(#9ca3af 25%, transparent 0 50%, #9ca3af 0 75%, transparent 0);
   background-size: 14px 14px;
 }
+
+/* ============================================================
+   /contabilidade — área privada de finanças (roxo Barr4k sobre noite azul-marinho)
+   ============================================================ */
+@layer components {
+.ct {
+  --bg: #07060d;
+  --card: #110f1c;
+  --card-2: #171427;
+  --line: #262043;
+  --text: #f3f1fb;
+  --muted: #a39dbb;
+  --accent: #8b3dff;
+  --accent-2: #b07cff;
+  --in: #34d399;
+  --out: #f87171;
+  font-style: normal;
+  color: var(--text);
+  background:
+    radial-gradient(70% 40% at 50% 0%, rgba(139, 61, 255, .12), transparent 70%),
+    radial-gradient(55% 35% at 100% 100%, rgba(56, 82, 200, .12), transparent 70%),
+    var(--bg);
+  font-variant-numeric: tabular-nums;
+}
+.ct-title { font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: -0.01em; line-height: 1; }
+.ct-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  background: var(--accent); color: #fff; font-weight: 700; font-style: normal;
+  padding: .7rem 1.1rem; border-radius: .75rem; transition: filter .15s, transform .15s;
+}
+.ct-btn:hover { filter: brightness(1.12); }
+.ct-btn:active { transform: scale(.97); }
+.ct-btn:disabled { opacity: .5; pointer-events: none; }
+.ct-ghost {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  border: 1px solid var(--line); background: var(--card-2); color: var(--text);
+  padding: .55rem .9rem; border-radius: .7rem; font-weight: 600; font-style: normal; transition: border-color .15s;
+}
+.ct-ghost:hover { border-color: var(--accent); }
+.ct-field {
+  width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: .7rem;
+  padding: .7rem .85rem; color: var(--text); outline: none; font-style: normal;
+}
+.ct-field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(139, 61, 255, .2); }
+.ct-card { background: var(--card); border: 1px solid var(--line); border-radius: 1rem; }
+.ct input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opacity: .6; }
+}

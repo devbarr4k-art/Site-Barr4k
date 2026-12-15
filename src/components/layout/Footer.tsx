@@ -10,6 +10,8 @@ import { FaXTwitter } from "react-icons/fa6";
 export default function Footer() {
   const pathname = usePathname();
 
+  if (pathname?.startsWith("/contabilidade")) return null;
+
   return (
     <footer className="bg-[#050505] border-t-2 border-purple-500 pt-16 pb-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

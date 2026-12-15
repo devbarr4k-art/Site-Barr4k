@@ -30,7 +30,7 @@ export default function SignupPrompt() {
   const nick = String(user?.username || user?.name || "").toLowerCase();
 
   useEffect(() => {
-    if (status !== "authenticated" || !nick || pathname?.startsWith("/admin")) return;
+    if (status !== "authenticated" || !nick || pathname?.startsWith("/admin") || pathname?.startsWith("/contabilidade")) return;
     // O acesso conta uma vez por sessão; as outras páginas só conferem o cadastro
     const firstThisSession = session_.get(CHECKED_KEY) !== nick;
     fetch("/api/perfil" + (firstThisSession ? "?visit=1" : ""))

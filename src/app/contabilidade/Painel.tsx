@@ -1,0 +1,394 @@
+"use client";
+
+import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
+import { signOut, useSession } from "next-auth/react";
+import {
+  ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, LogOut, Minus, Paperclip,
+  Pencil, Plus, Receipt, Search, Tags, Trash2, Wallet, type LucideIcon,
+} from "lucide-react";
+import { useDialog } from "@/components/ui/Dialog";
+import Pagination, { usePagination } from "@/components/ui/Pagination";
+import { brl, CORES, hojeISO, type Categoria, type Dados, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
+import { Barras, pct, Pizza, type Barra, type Fatia } from "./Graficos";
+import LancamentoModal, { type Rascunho } from "./LancamentoModal";
+import CategoriasModal from "./CategoriasModal";
+
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const MESES_CURTO = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const chaveMes = (ano: number, mes: number) => `${ano}-${String(mes + 1).padStart(2, "0")}`;
+const dataBR = (iso: string) => iso.split("-").reverse().join("/");
+
+type Modo = "mes" | "ano";
+type Totais = { entradas: number; saidas: number; imposto: number; saldo: number };
+
+function totais(ls: Lancamento[]): Totais {
+  let entradas = 0, saidas = 0, imposto = 0;
+  for (const l of ls) {
+    if (l.tipo === "entrada") { entradas += l.valor; imposto += l.imposto; }
+    else saidas += l.valor;
+  }
+  return { entradas, saidas, imposto, saldo: entradas - imposto - saidas };
+}
+
+/** Junta por chave; mais de 7 fatias vira "Outros" no fim */
+function fatiar(ls: Lancamento[], chave: (l: Lancamento) => { id: string; nome: string; cor?: string }): Fatia[] {
+  const m = new Map<string, Fatia>();
+  for (const l of ls) {
+    const k = chave(l);
+    const f = m.get(k.id) ?? { id: k.id, nome: k.nome, cor: k.cor ?? "", valor: 0 };
+    f.valor += l.valor;
+    m.set(k.id, f);
+  }
+  const ord = [...m.values()].sort((a, b) => b.valor - a.valor).map((f, i) => ({ ...f, cor: f.cor || CORES[i % CORES.length] }));
+  if (ord.length <= 7) return ord;
+  const resto = ord.slice(6).reduce((t, f) => t + f.valor, 0);
+  return [...ord.slice(0, 6), { id: "__outros", nome: "Outros", cor: "#64748b", valor: resto }];
+}
+
+const variacao = (agora: number, antes: number) => (antes > 0 ? ((agora - antes) / antes) * 100 : null);
+
+export default function Painel({ inicial }: { inicial: Dados }) {
+  const dialog = useDialog();
+  const { data: session } = useSession();
+  const [dados, setDados] = useState(inicial);
+  const hoje = hojeISO();
+  const [modo, setModo] = useState<Modo>("mes");
+  const [ano, setAno] = useState(Number(hoje.slice(0, 4)));
+  const [mes, setMes] = useState(Number(hoje.slice(5, 7)) - 1);
+  const [modal, setModal] = useState<Rascunho | null>(null);
+  const [categoriasAberto, setCategoriasAberto] = useState(false);
+  const [pizzaEntrada, setPizzaEntrada] = useState<"origem" | "categoria">("origem");
+  const [filtro, setFiltro] = useState<"todos" | Tipo>("todos");
+  const [busca, setBusca] = useState("");
+
+  const catPorId = useMemo(() => new Map(dados.categorias.map((c) => [c.id, c])), [dados.categorias]);
+  const cat = useCallback((id: string): Categoria => catPorId.get(id) ?? { id, nome: "—", tipo: "entrada", cor: "#64748b" }, [catPorId]);
+
+  // ---------- Período ----------
+  const prefixo = modo === "mes" ? chaveMes(ano, mes) : String(ano);
+  const prefixoAnterior = modo === "mes" ? (mes === 0 ? chaveMes(ano - 1, 11) : chaveMes(ano, mes - 1)) : String(ano - 1);
+  const doPeriodo = useMemo(
+    () => dados.lancamentos.filter((l) => l.data.startsWith(prefixo)).sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm.localeCompare(a.criadoEm)),
+    [dados.lancamentos, prefixo],
+  );
+  const t = totais(doPeriodo);
+  const tAntes = totais(dados.lancamentos.filter((l) => l.data.startsWith(prefixoAnterior)));
+  const nomePeriodo = modo === "mes" ? `${MESES[mes]} ${ano}` : String(ano);
+  const andar = (n: number) => {
+    if (modo === "ano") return setAno((a) => a + n);
+    const d = new Date(ano, mes + n, 1);
+    setAno(d.getFullYear());
+    setMes(d.getMonth());
+  };
+
+  // ---------- Gráficos ----------
+  const entradas = doPeriodo.filter((l) => l.tipo === "entrada");
+  const saidas = doPeriodo.filter((l) => l.tipo === "saida");
+  const fatiasEntrada = pizzaEntrada === "origem"
+    ? fatiar(entradas, (l) => ({ id: l.origem.trim().toLowerCase() || "__sem", nome: l.origem.trim() || "Sem empresa" }))
+    : fatiar(entradas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
+  const fatiasSaida = fatiar(saidas, (l) => { const c = cat(l.categoria); return { id: c.id, nome: c.nome, cor: c.cor }; });
+
+  // Valores mensais do ano escolhido (tabela + barras)
+  const mensal: Barra[] = useMemo(
+    () => MESES_CURTO.map((rotulo, i) => {
+      const k = chaveMes(ano, i);
+      const tt = totais(dados.lancamentos.filter((l) => l.data.startsWith(k)));
+      return { chave: k, rotulo, entradas: tt.entradas, saidas: tt.saidas, imposto: tt.imposto };
+    }),
+    [dados.lancamentos, ano],
+  );
+  const totalAno = mensal.reduce((a, m) => ({ entradas: a.entradas + m.entradas, saidas: a.saidas + m.saidas, imposto: a.imposto + m.imposto }), { entradas: 0, saidas: 0, imposto: 0 });
+
+  // ---------- Lista ----------
+  const lista = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return doPeriodo.filter((l) =>
+      (filtro === "todos" || l.tipo === filtro) &&
+      (!q || [l.descricao, l.origem, l.obs, cat(l.categoria).nome, brl(l.valor)].some((s) => s.toLowerCase().includes(q))),
+    );
+  }, [doPeriodo, filtro, busca, cat]);
+  const pag = usePagination(lista, 10);
+
+  const origens = useMemo(() => [...new Set(dados.lancamentos.map((l) => l.origem.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")), [dados.lancamentos]);
+
+  // ---------- Servidor ----------
+  const enviar = async (body: object) => {
+    const res = await fetch("/api/contabilidade", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `Erro ${res.status}`);
+    setDados(json as Dados);
+  };
+
+  const salvar = async (l: Rascunho, repetir: number) => {
+    await enviar({ acao: "salvar", lancamento: l, repetir });
+    setModal(null);
+    // pula pro mês do lançamento, pra ele ver o que acabou de pôr
+    if (l.data && !l.data.startsWith(prefixo)) {
+      setAno(Number(l.data.slice(0, 4)));
+      if (modo === "mes") setMes(Number(l.data.slice(5, 7)) - 1);
+    }
+  };
+
+  // Categoria criada no formulário: já grava na lista (aparece nos próximos lançamentos e na aba Categorias)
+  const novaCategoria = async (nome: string, tipo: Tipo) => {
+    const usadas = new Set(dados.categorias.filter((c) => c.tipo === tipo).map((c) => c.cor));
+    const cor = CORES.find((c) => !usadas.has(c)) ?? CORES[dados.categorias.length % CORES.length];
+    const id = `c-${Date.now().toString(36)}`;
+    await enviar({ acao: "categorias", categorias: [...dados.categorias, { id, nome, tipo, cor }] });
+    return id;
+  };
+
+  const excluir = async (l: Lancamento) => {
+    const ok = await dialog.confirm({
+      title: "Excluir lançamento?",
+      message: `${l.tipo === "entrada" ? "Recebimento" : "Saída"} de ${brl(l.valor)}${l.origem ? ` (${l.origem})` : ""} em ${dataBR(l.data)}.${l.comprovante ? " O comprovante também será apagado." : ""}`,
+      confirmText: "Excluir",
+      tone: "danger",
+    });
+    if (!ok) return;
+    try { await enviar({ acao: "excluir", id: l.id }); } catch (e) { dialog.error(e); }
+  };
+
+  const exportar = () => {
+    const linhas = [
+      ["Data", "Tipo", "Empresa/origem", "Categoria", "Descrição", "Valor", "Imposto", "Líquido", "Observação"],
+      ...doPeriodo.map((l) => [
+        dataBR(l.data), l.tipo === "entrada" ? "Recebimento" : "Saída", l.origem, cat(l.categoria).nome, l.descricao,
+        (l.valor / 100).toFixed(2).replace(".", ","), (l.imposto / 100).toFixed(2).replace(".", ","),
+        ((l.tipo === "entrada" ? l.valor - l.imposto : -l.valor) / 100).toFixed(2).replace(".", ","), l.obs,
+      ]),
+    ];
+    const csv = "﻿" + linhas.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `contabilidade-${prefixo}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const novo = (tipo: Tipo) => {
+    // no mês atual a data é hoje; olhando outro mês, sugere o dia 1 dele
+    const data = hoje.startsWith(prefixo) ? hoje : modo === "mes" ? `${prefixo}-01` : hoje;
+    setModal({ tipo, data });
+  };
+
+  const nome = (session?.user?.name as string | undefined) ?? "";
+
+  return (
+    <div className="ct -mt-20 min-h-svh overflow-x-clip pb-28 sm:pb-16" translate="no">
+      <div className="mx-auto flex max-w-6xl flex-col gap-5 px-4 pt-6 sm:px-6 sm:pt-10">
+        {/* Topo */}
+        <header className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--accent)] sm:h-11 sm:w-11 text-white shadow-[0_0_30px_rgba(139,61,255,.45)]"><Wallet className="h-5 w-5" /></div>
+            <div>
+              <h1 className="ct-title text-xl sm:text-3xl">Contabilidade</h1>
+              <p className="hidden text-sm text-[var(--muted)] sm:block">{nome ? `Olá, ${nome}` : "Seu controle financeiro"} · só você vê essa página</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button onClick={() => setCategoriasAberto(true)} className="ct-ghost text-sm max-sm:!px-2.5"><Tags className="h-4 w-4" /> <span className="hidden sm:inline">Categorias</span></button>
+            <button onClick={exportar} disabled={!doPeriodo.length} className="ct-ghost text-sm disabled:opacity-40 max-sm:!px-2.5"><Download className="h-4 w-4" /> <span className="hidden sm:inline">Planilha</span></button>
+            <Link href="/" className="ct-ghost hidden text-sm sm:inline-flex">Site</Link>
+            <button onClick={() => signOut({ callbackUrl: "/" })} className="ct-ghost text-sm max-sm:!px-2.5" aria-label="Sair"><LogOut className="h-4 w-4" /></button>
+          </div>
+        </header>
+
+        {/* Período + botões de adicionar */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 rounded-xl border border-[var(--line)] bg-[var(--card)] p-1 text-sm">
+              {(["mes", "ano"] as Modo[]).map((m) => (
+                <button key={m} onClick={() => setModo(m)} className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${modo === m ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"}`}>{m === "mes" ? "Mês" : "Ano"}</button>
+              ))}
+            </div>
+            <div className="flex flex-1 items-center justify-between gap-1 rounded-xl border border-[var(--line)] bg-[var(--card)] p-1 sm:flex-none">
+              <button onClick={() => andar(-1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Anterior"><ChevronLeft className="h-4 w-4" /></button>
+              <span className="min-w-36 text-center font-bold capitalize">{nomePeriodo}</span>
+              <button onClick={() => andar(1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Próximo"><ChevronRight className="h-4 w-4" /></button>
+            </div>
+          </div>
+          <div className="hidden gap-2 sm:flex">
+            <button onClick={() => novo("entrada")} className="ct-btn !bg-[var(--in)] !text-[#052e1f]"><Plus className="h-4 w-4" /> Adicionar recebimento</button>
+            <button onClick={() => novo("saida")} className="ct-ghost"><Minus className="h-4 w-4 text-[var(--out)]" /> Saída</button>
+          </div>
+        </div>
+
+        {/* Números do período */}
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Kpi titulo="Recebido" valor={t.entradas} antes={tAntes.entradas} cor="var(--in)" Icone={ArrowDownLeft} />
+          <Kpi titulo="Imposto pago" valor={t.imposto} antes={tAntes.imposto} cor="#e879f9" Icone={Receipt} extra={t.entradas ? `${pct(t.imposto, t.entradas)} do recebido` : undefined} inverso />
+          <Kpi titulo="Saídas" valor={t.saidas} antes={tAntes.saidas} cor="var(--out)" Icone={ArrowUpRight} inverso />
+          <Kpi titulo="Sobrou" valor={t.saldo} antes={tAntes.saldo} cor={t.saldo >= 0 ? "var(--accent-2)" : "var(--out)"} Icone={Wallet} extra="recebido − imposto − saídas" destaque />
+        </section>
+
+        {/* Pizzas */}
+        <section className="grid gap-3 lg:grid-cols-2">
+          <div className="ct-card min-w-0 p-5">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="ct-title text-base">Recebimentos</h2>
+              <div className="flex rounded-lg bg-[var(--bg)] p-0.5 text-xs">
+                {([["origem", "Por empresa"], ["categoria", "Por categoria"]] as const).map(([k, n]) => (
+                  <button key={k} onClick={() => setPizzaEntrada(k)} className={`whitespace-nowrap rounded-md px-2.5 py-1 font-semibold ${pizzaEntrada === k ? "bg-[var(--card-2)] text-[var(--text)]" : "text-[var(--muted)]"}`}>{n}</button>
+                ))}
+              </div>
+            </div>
+            <Pizza titulo="Recebimentos" fatias={fatiasEntrada} total={t.entradas} vazio={`Nenhum recebimento em ${nomePeriodo}.`} />
+          </div>
+          <div className="ct-card min-w-0 p-5">
+            <h2 className="ct-title mb-4 text-base">Saídas</h2>
+            <Pizza titulo="Saídas" fatias={fatiasSaida} total={t.saidas} vazio={`Nenhuma saída em ${nomePeriodo}.`} />
+          </div>
+        </section>
+
+        {/* Valores mensais */}
+        <section className="ct-card p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="ct-title text-base">Valores mensais · {ano}</h2>
+            <div className="flex items-center gap-4 text-xs text-[var(--muted)]">
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[var(--in)]" /> Recebido</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[var(--out)]" /> Saídas</span>
+            </div>
+          </div>
+          <Barras dados={mensal} ativo={modo === "mes" ? prefixo : undefined} onEscolher={(k) => { setModo("mes"); setMes(Number(k.slice(5, 7)) - 1); }} />
+          <div className="-mx-5 mt-5 overflow-x-auto px-5" data-lenis-prevent>
+            <table className="w-full min-w-[520px] text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-[var(--muted)]">
+                  <th className="py-2 font-semibold">Mês</th>
+                  <th className="py-2 text-right font-semibold">Recebido</th>
+                  <th className="py-2 text-right font-semibold">Imposto</th>
+                  <th className="py-2 text-right font-semibold">Saídas</th>
+                  <th className="py-2 text-right font-semibold">Sobrou</th>
+                </tr>
+              </thead>
+              <tbody>
+                {mensal.map((m, i) => {
+                  const sobra = m.entradas - m.imposto - m.saidas;
+                  const vazio = !m.entradas && !m.saidas;
+                  return (
+                    <tr key={m.chave} onClick={() => { setModo("mes"); setMes(i); }}
+                      className={`cursor-pointer border-t border-[var(--line)] transition-colors hover:bg-white/[.03] ${modo === "mes" && mes === i ? "bg-[var(--accent)]/10" : ""} ${vazio ? "text-[var(--muted)]" : ""}`}>
+                      <td className="py-2.5 capitalize">{MESES[i]}</td>
+                      <td className="py-2.5 text-right">{vazio ? "—" : brl(m.entradas)}</td>
+                      <td className="py-2.5 text-right">{vazio ? "—" : brl(m.imposto)}</td>
+                      <td className="py-2.5 text-right">{vazio ? "—" : brl(m.saidas)}</td>
+                      <td className={`py-2.5 text-right font-bold ${vazio ? "" : sobra >= 0 ? "text-[var(--accent-2)]" : "text-[var(--out)]"}`}>{vazio ? "—" : brl(sobra)}</td>
+                    </tr>
+                  );
+                })}
+                <tr className="border-t-2 border-[var(--line)] font-black">
+                  <td className="py-3">Total {ano}</td>
+                  <td className="py-3 text-right text-[var(--in)]">{brl(totalAno.entradas)}</td>
+                  <td className="py-3 text-right">{brl(totalAno.imposto)}</td>
+                  <td className="py-3 text-right text-[var(--out)]">{brl(totalAno.saidas)}</td>
+                  <td className="py-3 text-right text-[var(--accent-2)]">{brl(totalAno.entradas - totalAno.imposto - totalAno.saidas)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Lançamentos */}
+        <section className="ct-card p-5">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="ct-title text-base">Lançamentos <span className="font-normal not-italic normal-case text-[var(--muted)]">· {nomePeriodo}</span></h2>
+            <div className="flex gap-2">
+              <div className="flex rounded-lg bg-[var(--bg)] p-0.5 text-xs">
+                {([["todos", "Todos"], ["entrada", "Recebimentos"], ["saida", "Saídas"]] as const).map(([k, n]) => (
+                  <button key={k} onClick={() => setFiltro(k)} className={`whitespace-nowrap rounded-md px-2.5 py-1.5 font-semibold ${filtro === k ? "bg-[var(--card-2)] text-[var(--text)]" : "text-[var(--muted)]"}`}>{n}</button>
+                ))}
+              </div>
+              <label className="flex flex-1 items-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 sm:w-52 sm:flex-none">
+                <Search className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+                <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar" className="w-full bg-transparent py-1.5 text-sm outline-none" />
+              </label>
+            </div>
+          </div>
+
+          {lista.length === 0 ? (
+            <div className="grid place-items-center rounded-xl border border-dashed border-[var(--line)] px-4 py-12 text-center text-sm text-[var(--muted)]">
+              {doPeriodo.length ? "Nada encontrado com esse filtro." : (
+                <div className="flex flex-col items-center gap-3">
+                  <span>Nenhum lançamento em {nomePeriodo}.</span>
+                  <button onClick={() => novo("entrada")} className="ct-btn text-sm"><Plus className="h-4 w-4" /> Adicionar recebimento</button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <ul className="flex flex-col">
+              {pag.pageItems.map((l) => {
+                const c = cat(l.categoria);
+                const entrada = l.tipo === "entrada";
+                return (
+                  <li key={l.id} className="group flex items-center gap-3 border-t border-[var(--line)] py-3 first:border-t-0">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl" style={{ background: `${c.cor}22`, color: c.cor }}>
+                      {entrada ? <ArrowDownLeft className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
+                    </span>
+                    <button onClick={() => setModal(l)} className="min-w-0 flex-1 text-left">
+                      <div className="flex items-center gap-1.5 truncate font-semibold">
+                        {l.origem || l.descricao || c.nome}
+                        {l.comprovante && <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-label="Tem comprovante" />}
+                      </div>
+                      <div className="truncate text-xs text-[var(--muted)]">
+                        {dataBR(l.data)} · {c.nome}{l.origem && l.descricao ? ` · ${l.descricao}` : ""}
+                      </div>
+                    </button>
+                    <div className="text-right">
+                      <div className="font-bold" style={{ color: entrada ? "var(--in)" : "var(--out)" }}>{entrada ? "+" : "−"} {brl(l.valor)}</div>
+                      {l.imposto > 0 && <div className="text-xs text-[var(--muted)]">imposto {brl(l.imposto)}</div>}
+                    </div>
+                    <div className="flex shrink-0 gap-0.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
+                      {l.comprovante && (
+                        <a href={`/api/contabilidade/comprovante?c=${encodeURIComponent(l.comprovante)}`} target="_blank" rel="noreferrer" className="hidden h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--text)] sm:grid" aria-label="Ver comprovante"><Receipt className="h-4 w-4" /></a>
+                      )}
+                      <button onClick={() => setModal(l)} className="hidden h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--text)] sm:grid" aria-label="Editar"><Pencil className="h-4 w-4" /></button>
+                      <button onClick={() => excluir(l)} className="grid h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--out)]" aria-label="Excluir"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <Pagination page={pag.page} pageCount={pag.pageCount} total={pag.total} pageSize={pag.pageSize} setPage={pag.setPage} className="mt-4" />
+        </section>
+      </div>
+
+      {/* Celular: botões fixos embaixo */}
+      <div className="fixed inset-x-0 bottom-0 z-40 flex gap-2 border-t border-[var(--line)] bg-[var(--bg)]/90 p-3 backdrop-blur sm:hidden">
+        <button onClick={() => novo("entrada")} className="ct-btn flex-1 !bg-[var(--in)] py-3.5 !text-[#052e1f]"><Plus className="h-4 w-4" /> Recebimento</button>
+        <button onClick={() => novo("saida")} className="ct-ghost px-5"><Minus className="h-4 w-4 text-[var(--out)]" /> Saída</button>
+      </div>
+
+      {modal && <LancamentoModal inicial={modal} categorias={dados.categorias} origens={origens} onFechar={() => setModal(null)} onSalvar={salvar} onNovaCategoria={novaCategoria} />}
+      {categoriasAberto && (
+        <CategoriasModal categorias={dados.categorias} lancamentos={dados.lancamentos} onFechar={() => setCategoriasAberto(false)}
+          onSalvar={async (c) => { await enviar({ acao: "categorias", categorias: c }); setCategoriasAberto(false); }} />
+      )}
+    </div>
+  );
+}
+
+function Kpi({ titulo, valor, antes, cor, Icone, extra, inverso, destaque }: {
+  titulo: string; valor: number; antes: number; cor: string; Icone: LucideIcon; extra?: string; inverso?: boolean; destaque?: boolean;
+}) {
+  const v = variacao(valor, antes);
+  // subir é bom no recebido/sobrou; no imposto e nas saídas, subir é ruim
+  const bom = v === null ? null : inverso ? v <= 0 : v >= 0;
+  return (
+    <div className={`ct-card relative overflow-hidden p-4 sm:p-5 ${destaque ? "!border-[var(--accent)]/50" : ""}`}>
+      {destaque && <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-[var(--accent)]/25 blur-2xl" />}
+      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+        <span className="grid h-7 w-7 place-items-center rounded-lg" style={{ background: "rgba(255,255,255,.04)", color: cor }}><Icone className="h-4 w-4" /></span>
+        {titulo}
+      </div>
+      <div className="mt-3 truncate text-xl font-black sm:text-2xl" style={{ color: destaque ? cor : undefined }}>{brl(valor)}</div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
+        {v !== null && <span className={bom ? "text-[var(--in)]" : "text-[var(--out)]"}>{v >= 0 ? "▲" : "▼"} {Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</span>}
+        {extra ? <span>{extra}</span> : v !== null ? <span>vs. anterior</span> : null}
+      </div>
+    </div>
+  );
+}
