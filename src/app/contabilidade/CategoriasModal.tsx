@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, Pipette, Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, Pipette, Plus, Trash2, X } from "lucide-react";
 import { useDialog } from "@/components/ui/Dialog";
 import { CORES, type Categoria, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
 
@@ -86,7 +86,11 @@ export default function CategoriasModal({
               <button type="button" disabled={i === arr.length - 1} onClick={() => mover(c.id, 1)} className="grid h-[18px] w-6 place-items-center rounded text-[var(--muted)] hover:bg-white/5 hover:text-[var(--text)] disabled:opacity-25" aria-label="Descer"><ChevronDown className="h-4 w-4" /></button>
             </div>
             <button type="button" onClick={() => setCorAberta(corAberta === c.id ? null : c.id)} className="h-9 w-9 shrink-0 rounded-lg border border-[var(--line)]" style={{ background: c.cor }} aria-label="Trocar cor" />
-            <input value={c.nome} maxLength={30} onChange={(e) => muda(c.id, { nome: e.target.value })} className="ct-field !py-2" />
+            <input value={c.nome} maxLength={30} onChange={(e) => muda(c.id, { nome: e.target.value })} className={`ct-field !py-2 ${c.fora ? "line-through opacity-50" : ""}`} />
+            <button type="button" onClick={() => muda(c.id, { fora: !c.fora })} title={c.fora ? "Fora da soma: clique pra voltar a somar" : "Tirar da soma (os lançamentos continuam)"}
+              className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg hover:bg-white/5 ${c.fora ? "text-[var(--out)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`} aria-label={c.fora ? "Voltar a somar" : "Tirar da soma"}>
+              {c.fora ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
             <button type="button" onClick={() => apagar(c)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-white/5 hover:text-[var(--out)]" aria-label="Apagar"><Trash2 className="h-4 w-4" /></button>
             {corAberta === c.id && (
               <div className="absolute left-0 top-11 z-10 rounded-xl border border-[var(--line)] bg-[var(--card-2)] p-2 shadow-2xl">

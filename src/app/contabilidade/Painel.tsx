@@ -5,7 +5,7 @@ import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
 import {
   ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, LogOut, Minus, Paperclip,
-  Building2, ClipboardList, Pencil, Plus, Receipt, Search, Tags, Trash2, UserRound, Wallet, type LucideIcon,
+  Building2, ClipboardList, EyeOff, Pencil, Plus, Receipt, Search, Tags, Trash2, UserRound, Wallet, type LucideIcon,
 } from "lucide-react";
 import { useDialog } from "@/components/ui/Dialog";
 import Pagination, { usePagination } from "@/components/ui/Pagination";
@@ -43,7 +43,7 @@ function totais(ls: Lancamento[]): Totais {
   return { entradas, saidas, imposto: 0, saldo: entradas - saidas };
 }
 
-/** Junta por chave; mais de 7 fatias vira "Outros" no fim */
+/** Junta por chave, do maior pro menor (mostra todas; nada de "Outros" inventado) */
 function fatiar(ls: Lancamento[], chave: (l: Lancamento) => { id: string; nome: string; cor?: string }): Fatia[] {
   const m = new Map<string, Fatia>();
   for (const l of ls) {
@@ -52,10 +52,7 @@ function fatiar(ls: Lancamento[], chave: (l: Lancamento) => { id: string; nome: 
     f.valor += l.valor;
     m.set(k.id, f);
   }
-  const ord = [...m.values()].sort((a, b) => b.valor - a.valor).map((f, i) => ({ ...f, cor: f.cor || CORES[i % CORES.length] }));
-  if (ord.length <= 7) return ord;
-  const resto = ord.slice(6).reduce((t, f) => t + f.valor, 0);
-  return [...ord.slice(0, 6), { id: "__outros", nome: "Outros", cor: "#64748b", valor: resto }];
+  return [...m.values()].sort((a, b) => b.valor - a.valor).map((f, i) => ({ ...f, cor: f.cor || CORES[i % CORES.length] }));
 }
 
 const variacao = (agora: number, antes: number) => (antes > 0 ? ((agora - antes) / antes) * 100 : null);
@@ -75,7 +72,10 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   const [pizzaEntrada, setPizzaEntrada] = useState<"categoria" | "conta">("categoria");
   // Conta olhada: tudo, só a empresa (Barr4k Produções) ou só a pessoa física
   const [contaFiltro, setContaFiltro] = useState<"todas" | Conta>("todas");
-  const lancs = useMemo(() => (contaFiltro === "todas" ? dados.lancamentos : dados.lancamentos.filter((l) => l.conta === contaFiltro)), [dados.lancamentos, contaFiltro]);
+  const lancsTodos = useMemo(() => (contaFiltro === "todas" ? dados.lancamentos : dados.lancamentos.filter((l) => l.conta === contaFiltro)), [dados.lancamentos, contaFiltro]);
+  // categorias desligadas no olhinho não entram em nenhuma soma (os lançamentos continuam na lista, riscados)
+  const foraIds = useMemo(() => new Set(dados.categorias.filter((c) => c.fora).map((c) => c.id)), [dados.categorias]);
+  const lancs = useMemo(() => lancsTodos.filter((l) => !foraIds.has(l.categoria)), [lancsTodos, foraIds]);
   // imposto é das notas da empresa: some quando olha só a pessoa física
   const imps = useMemo(() => (contaFiltro === "pf" ? [] : dados.impostos), [dados.impostos, contaFiltro]);
   const [filtro, setFiltro] = useState<"todos" | Tipo>("todos");
@@ -100,10 +100,11 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     const d = ehTudo(faixa) || faixa.ate < hoje || faixa.de > hoje ? (ehTudo(faixa) ? hoje : faixa.de) : hoje; // fica no mês/ano onde ele estava
     setFaixa(m === "mes" ? faixaMes(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1) : faixaAno(Number(d.slice(0, 4))));
   };
-  const doPeriodo = useMemo(
-    () => lancs.filter((l) => dentro(l.data, faixa)).sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm.localeCompare(a.criadoEm)),
-    [lancs, faixa],
+  const doPeriodoTodos = useMemo(
+    () => lancsTodos.filter((l) => dentro(l.data, faixa)).sort((a, b) => b.data.localeCompare(a.data) || b.criadoEm.localeCompare(a.criadoEm)),
+    [lancsTodos, faixa],
   );
+  const doPeriodo = useMemo(() => doPeriodoTodos.filter((l) => !foraIds.has(l.categoria)), [doPeriodoTodos, foraIds]);
   const impostosPeriodo = useMemo(() => imps.filter((i) => mesDentro(i.mes, faixa)), [imps, faixa]);
   const t = comImposto(totais(doPeriodo), impostosPeriodo);
   const tAntes = comImposto(totais(lancs.filter((l) => dentro(l.data, cmp))), imps.filter((i) => mesDentro(i.mes, cmp)));
@@ -146,9 +147,9 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   // ---------- Lista ----------
   // lançamentos + impostos do período, do mais novo pro mais antigo
   const itens: Item[] = useMemo(() => [
-    ...doPeriodo.map((l): Item => ({ kind: "l", l, data: l.data })),
+    ...doPeriodoTodos.map((l): Item => ({ kind: "l", l, data: l.data })),
     ...impostosPeriodo.map((i): Item => ({ kind: "i", i, data: i.pagoEm || faixaMes(Number(i.mes.slice(0, 4)), Number(i.mes.slice(5, 7)) - 1).ate })),
-  ].sort((a, b) => b.data.localeCompare(a.data)), [doPeriodo, impostosPeriodo]);
+  ].sort((a, b) => b.data.localeCompare(a.data)), [doPeriodoTodos, impostosPeriodo]);
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
     return itens.filter((it) => {
@@ -190,6 +191,13 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     return id;
   };
 
+  // Olhinho: tira/volta a categoria das somas (não mexe nos lançamentos)
+  const alternarFora = async (id: string) => {
+    const categorias = dados.categorias.map((c) => (c.id === id ? { ...c, fora: !c.fora } : c));
+    setDados((d) => ({ ...d, categorias })); // muda na hora; o servidor confirma
+    try { await enviar({ acao: "categorias", categorias }); } catch (e) { dialog.error(e); }
+  };
+
   // Apagar categoria pelo formulário (mesma regra da janela Categorias); true = apagou
   const apagarCategoria = async (c: Categoria) => {
     const doTipo = dados.categorias.filter((x) => x.tipo === c.tipo);
@@ -219,7 +227,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   const relatorios = useMemo(() => [...(dados.relatorios ?? [])].sort((a, b) => b.mes.localeCompare(a.mes)), [dados.relatorios]);
   const pagRel = usePagination(relatorios, 6);
   const resumoDe = (mes: string) => {
-    const tt = totais(dados.lancamentos.filter((l) => l.data.startsWith(mes)));
+    const tt = totais(dados.lancamentos.filter((l) => l.data.startsWith(mes) && !foraIds.has(l.categoria)));
     return { entradas: tt.entradas, saidas: tt.saidas, imposto: dados.impostos.find((x) => x.mes === mes)?.valor ?? 0 };
   };
   const salvarRelatorio = async (r: Relatorio) => {
@@ -408,7 +416,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         </section>
 
         {/* Total de cada categoria (desde o começo ou por ano) */}
-        <TotaisCategorias categorias={dados.categorias} lancamentos={lancs} impostos={imps} onAbrir={setCatAberta} onImposto={() => setImpostoMes(mesDoBotao)} />
+        <TotaisCategorias categorias={dados.categorias} lancamentos={lancsTodos} impostos={imps} onAbrir={setCatAberta} onImposto={() => setImpostoMes(mesDoBotao)} onAlternar={alternarFora} />
 
         {/* Valores mensais */}
         <section className="ct-card p-5">
@@ -514,13 +522,14 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                 const c = cat(l.categoria);
                 const entrada = l.tipo === "entrada";
                 return (
-                  <li key={l.id} className="group flex items-center gap-3 border-t border-[var(--line)] py-3 first:border-t-0">
+                  <li key={l.id} className={`group flex items-center gap-3 border-t border-[var(--line)] py-3 first:border-t-0 ${c.fora ? "opacity-50" : ""}`} title={c.fora ? "Categoria fora da soma" : undefined}>
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl" style={{ background: `${c.cor}22`, color: c.cor }}>
                       {entrada ? <ArrowDownLeft className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
                     </span>
                     <button onClick={() => setModal(l)} className="min-w-0 flex-1 text-left">
                       <div className="flex items-center gap-1.5 truncate font-semibold">
-                        {c.nome}
+                        <span className={c.fora ? "line-through" : ""}>{c.nome}</span>
+                        {c.fora && <EyeOff className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-label="Fora da soma" />}
                         {l.comprovante && <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-label="Tem comprovante" />}
                       </div>
                       <div className="truncate text-xs text-[var(--muted)]">
@@ -528,7 +537,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                       </div>
                     </button>
                     <div className="text-right">
-                      <div className="font-bold" style={{ color: entrada ? "var(--in)" : "var(--out)" }}>{entrada ? "+" : "−"} {brl(l.valor)}</div>
+                      <div className={`font-bold ${c.fora ? "line-through" : ""}`} style={{ color: entrada ? "var(--in)" : "var(--out)" }}>{entrada ? "+" : "−"} {brl(l.valor)}</div>
                     </div>
                     <div className="flex shrink-0 gap-0.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
                       {l.comprovante && (
@@ -585,7 +594,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
       </div>
 
       {catAberta && (
-        <CategoriaDetalhe categoria={cat(catAberta)} lancamentos={lancs} hoje={hoje}
+        <CategoriaDetalhe categoria={cat(catAberta)} lancamentos={lancsTodos} hoje={hoje}
           onFechar={() => setCatAberta(null)} onAbrir={(l) => { setCatAberta(null); setModal(l); }} />
       )}
       {modal && <LancamentoModal inicial={modal} categorias={dados.categorias} onFechar={() => setModal(null)} onSalvar={salvar} onNovaCategoria={novaCategoria} onApagarCategoria={apagarCategoria} />}

@@ -11,7 +11,8 @@ export const CONTAS: Record<Conta, { nome: string; curto: string }> = {
   pf: { nome: "PESSOA FÍSICA", curto: "Pessoa Física" },
 };
 
-export type Categoria = { id: string; nome: string; tipo: Tipo; cor: string };
+/** fora: categoria "desligada" no olhinho; os lançamentos continuam lá, mas não entram em nenhuma soma */
+export type Categoria = { id: string; nome: string; tipo: Tipo; cor: string; fora?: boolean };
 
 export type Lancamento = {
   id: string;

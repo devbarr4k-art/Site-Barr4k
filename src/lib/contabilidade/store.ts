@@ -75,7 +75,7 @@ export function limparCategorias(raw: unknown): Categoria[] {
     const nome = str(o.nome, 30);
     if (!idValido(o.id) || !nome || vistos.has(o.id)) return [];
     vistos.add(o.id);
-    return [{ id: o.id, nome, tipo: tipo(o.tipo), cor: cor(o.cor) }];
+    return [{ id: o.id, nome, tipo: tipo(o.tipo), cor: cor(o.cor), ...(o.fora === true ? { fora: true } : {}) }];
   });
   // sempre sobra pelo menos uma categoria de cada tipo
   for (const t of ["entrada", "saida"] as Tipo[]) {
