@@ -19,7 +19,7 @@ import LancamentoModal, { type Rascunho } from "./LancamentoModal";
 import CategoriasModal from "./CategoriasModal";
 import Calendario from "./Calendario";
 import ImpostoModal, { nomeMes } from "./ImpostoModal";
-import { dentro, desloca, faixaAno, faixaMes, MESES, MESES_CURTO, mesInteiro, modoDe, nomeFaixa, type Faixa, type Modo } from "./periodo";
+import { dentro, desloca, ehTudo, FAIXA_TUDO, faixaAno, faixaMes, MESES, MESES_CURTO, mesInteiro, modoDe, nomeFaixa, type Faixa, type Modo } from "./periodo";
 
 const chaveMes = (ano: number, mes: number) => `${ano}-${String(mes + 1).padStart(2, "0")}`;
 const dataBR = (iso: string) => iso.split("-").reverse().join("/");
@@ -86,17 +86,18 @@ export default function Painel({ inicial }: { inicial: Dados }) {
 
   // ---------- Período ----------
   const modo: Modo = modoDe(faixa);
-  const ano = Number(faixa.de.slice(0, 4)); // ano da tabela "Valores mensais"
+  const ano = modo === "tudo" ? Number(hoje.slice(0, 4)) : Number(faixa.de.slice(0, 4)); // ano da tabela "Valores mensais"
   const mesAtivo = mesInteiro(faixa);
   // Período de comparação: por padrão o anterior (mesmo tamanho); ele escolhe outro nas setas ou no calendário do "vs."
   const [comp, setComp] = useState<Faixa | null>(null);
   const cmp = comp ?? desloca(faixa, -1);
   const nomeComp = nomeFaixa(cmp);
-  const nomeCompCurto = nomeFaixa(cmp, true);
+  const nomeCompCurto = modo === "tudo" ? "" : nomeFaixa(cmp, true);
   const andarComp = (n: number) => setComp(desloca(cmp, n));
-  const trocarModo = (m: "mes" | "ano") => {
+  const trocarModo = (m: "mes" | "ano" | "tudo") => {
     setComp(null);
-    const d = faixa.ate < hoje || faixa.de > hoje ? faixa.de : hoje; // fica no mês/ano onde ele estava
+    if (m === "tudo") return setFaixa(FAIXA_TUDO);
+    const d = ehTudo(faixa) || faixa.ate < hoje || faixa.de > hoje ? (ehTudo(faixa) ? hoje : faixa.de) : hoje; // fica no mês/ano onde ele estava
     setFaixa(m === "mes" ? faixaMes(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1) : faixaAno(Number(d.slice(0, 4))));
   };
   const doPeriodo = useMemo(
@@ -110,6 +111,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
   const mesDoBotao = mesAtivo ? chaveMes(mesAtivo.ano, mesAtivo.mes) : hoje.slice(0, 7);
   const impostoDoMes = mesAtivo ? dados.impostos.find((i) => i.mes === mesDoBotao) : undefined;
   const nomePeriodo = nomeFaixa(faixa);
+  const emPeriodo = modo === "tudo" ? "ainda" : `em ${nomePeriodo}`;
   const andar = (n: number) => setFaixa(desloca(faixa, n));
 
   // ---------- Gráficos ----------
@@ -175,7 +177,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     // pula pro mês do lançamento, pra ele ver o que acabou de pôr
     if (l.data && !dentro(l.data, faixa)) {
       const [y, m] = [Number(l.data.slice(0, 4)), Number(l.data.slice(5, 7)) - 1];
-      setFaixa(modo === "ano" ? faixaAno(y) : faixaMes(y, m));
+      setFaixa(modo === "ano" ? faixaAno(y) : faixaMes(y, m)); // (no "Tudo" sempre está dentro)
     }
   };
 
@@ -283,7 +285,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
     const csv = "﻿" + linhas.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = `contabilidade-${faixa.de}_a_${faixa.ate}.csv`;
+    a.download = modo === "tudo" ? "contabilidade-tudo.csv" : `contabilidade-${faixa.de}_a_${faixa.ate}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -330,19 +332,19 @@ export default function Painel({ inicial }: { inicial: Dados }) {
         {/* Período + botões de adicionar */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <div className="grid grid-cols-2 rounded-xl border border-[var(--line)] bg-[var(--card)] p-1 text-sm">
-              {(["mes", "ano"] as const).map((m) => (
-                <button key={m} onClick={() => trocarModo(m)} className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${modo === m ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"}`}>{m === "mes" ? "Mês" : "Ano"}</button>
+            <div className="grid grid-cols-3 rounded-xl border border-[var(--line)] bg-[var(--card)] p-1 text-sm">
+              {(["mes", "ano", "tudo"] as const).map((m) => (
+                <button key={m} onClick={() => trocarModo(m)} className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${modo === m ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"}`}>{m === "mes" ? "Mês" : m === "ano" ? "Ano" : "Tudo"}</button>
               ))}
             </div>
             <div className="flex flex-1 items-center justify-between gap-1 rounded-xl border border-[var(--line)] bg-[var(--card)] p-1 sm:flex-none">
-              <button onClick={() => andar(-1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Anterior"><ChevronLeft className="h-4 w-4" /></button>
-              <span className="min-w-36 text-center font-bold capitalize">{nomePeriodo}</span>
-              <button onClick={() => andar(1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Próximo"><ChevronRight className="h-4 w-4" /></button>
-              <Calendario valor={faixa} hoje={hoje} titulo="Escolher os dias" onAplicar={(f) => { setFaixa(f); setComp(null); }} />
+              <button onClick={() => andar(-1)} disabled={modo === "tudo"} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5 disabled:invisible" aria-label="Anterior"><ChevronLeft className="h-4 w-4" /></button>
+              <span className={`min-w-36 text-center font-bold ${modo === "tudo" ? "" : "capitalize"}`}>{nomePeriodo}</span>
+              <button onClick={() => andar(1)} disabled={modo === "tudo"} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5 disabled:invisible" aria-label="Próximo"><ChevronRight className="h-4 w-4" /></button>
+              <Calendario valor={modo === "tudo" ? faixaAno(Number(hoje.slice(0, 4))) : faixa} hoje={hoje} titulo="Escolher os dias" onAplicar={(f) => { setFaixa(f); setComp(null); }} />
             </div>
             {/* Comparar com (escolhe o mês/ano que quiser) */}
-            <div className="flex w-full items-center gap-2 sm:w-auto">
+            <div className={`w-full items-center gap-2 sm:w-auto ${modo === "tudo" ? "hidden" : "flex"}`}>
               <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">vs.</span>
               <div className={`flex flex-1 items-center justify-between gap-1 rounded-xl border border-dashed bg-[var(--card)] p-1 sm:flex-none ${comp ? "border-[var(--accent)]" : "border-[var(--line)]"}`}>
                 <button onClick={() => andarComp(-1)} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/5" aria-label="Comparar com período anterior"><ChevronLeft className="h-4 w-4" /></button>
@@ -392,16 +394,16 @@ export default function Painel({ inicial }: { inicial: Dados }) {
                 ))}
               </div>
             </div>
-            <Pizza titulo="Entradas" onAbrir={porPizza === "categoria" ? setCatAberta : undefined} fatias={fatiasEntrada} total={t.entradas} vazio={`Nenhum recebimento em ${nomePeriodo}.`} />
+            <Pizza titulo="Entradas" onAbrir={porPizza === "categoria" ? setCatAberta : undefined} fatias={fatiasEntrada} total={t.entradas} vazio={`Nenhum recebimento ${emPeriodo}.`} />
           </div>
           <div className="ct-card @container min-w-0 p-5">
             <h2 className="ct-title mb-4 flex min-h-7 items-center text-base">Saídas</h2>
-            <Pizza titulo="Saídas" onAbrir={(id) => (id === "__imposto" ? setImpostoMes(mesDoBotao) : setCatAberta(id))} fatias={fatiasSaida} total={t.saidas + t.imposto} vazio={`Nenhuma saída em ${nomePeriodo}.`} />
+            <Pizza titulo="Saídas" onAbrir={(id) => (id === "__imposto" ? setImpostoMes(mesDoBotao) : setCatAberta(id))} fatias={fatiasSaida} total={t.saidas + t.imposto} vazio={`Nenhuma saída ${emPeriodo}.`} />
           </div>
           <div className="ct-card @container min-w-0 p-5 md:col-span-2 xl:col-span-1">
             <h2 className="ct-title mb-4 flex min-h-7 items-center text-base">Entradas × Saídas</h2>
             <Pizza titulo="Entradas × Saídas" fatias={fatiasBalanco} total={t.entradas + t.saidas + t.imposto}
-              centro={{ rotulo: t.saldo >= 0 ? "Sobrou" : "Faltou", valor: t.saldo, cor: t.saldo >= 0 ? "var(--in)" : "var(--out)" }} vazio={`Nada lançado em ${nomePeriodo}.`} />
+              centro={{ rotulo: t.saldo >= 0 ? "Sobrou" : "Faltou", valor: t.saldo, cor: t.saldo >= 0 ? "var(--in)" : "var(--out)" }} vazio={`Nada lançado ${emPeriodo}.`} />
           </div>
         </section>
 
@@ -477,7 +479,7 @@ export default function Painel({ inicial }: { inicial: Dados }) {
             <div className="grid place-items-center rounded-xl border border-dashed border-[var(--line)] px-4 py-12 text-center text-sm text-[var(--muted)]">
               {itens.length ? "Nada encontrado com esse filtro." : (
                 <div className="flex flex-col items-center gap-3">
-                  <span>Nenhum lançamento em {nomePeriodo}.</span>
+                  <span>Nenhum lançamento {emPeriodo}.</span>
                   <button onClick={() => novo("entrada")} className="ct-btn text-sm"><Plus className="h-4 w-4" /> Adicionar recebimento</button>
                 </div>
               )}
@@ -616,10 +618,10 @@ function Kpi({ comp, titulo, valor, antes, cor, Icone, extra, inverso, destaque,
       </div>
       <div className="mt-3 truncate text-xl font-black sm:text-2xl" style={{ color: destaque ? cor : undefined }}>{brl(valor)}</div>
       {/* comparação com o período escolhido no "vs." */}
-      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-[var(--muted)]">
+      {comp && <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-[var(--muted)]">
         {v !== null && <span className={`font-semibold ${bom ? "text-[var(--in)]" : "text-[var(--out)]"}`}>{v >= 0 ? "▲" : "▼"} {Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</span>}
         <span>{comp}: {brl(antes)}</span>
-      </div>
+      </div>}
       {extra && <div className="mt-0.5 text-xs text-[var(--muted)]/80">{extra}</div>}
       {acao}
     </div>

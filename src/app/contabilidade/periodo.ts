@@ -17,6 +17,9 @@ export const faixaMes = (ano: number, mes: number): Faixa => {
   return { de: iso(d), ate: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(ultimoDia(d.getFullYear(), d.getMonth()))}` };
 };
 export const faixaAno = (ano: number): Faixa => ({ de: `${ano}-01-01`, ate: `${ano}-12-31` });
+/** "Tudo": desde o primeiro lançamento até o último */
+export const FAIXA_TUDO: Faixa = { de: "0000-01-01", ate: "9999-12-31" };
+export const ehTudo = (f: Faixa) => f.de === FAIXA_TUDO.de && f.ate === FAIXA_TUDO.ate;
 
 /** Quantos dias tem a faixa (de e até contam) */
 export const nDias = (f: Faixa) => Math.round((paraData(f.ate).getTime() - paraData(f.de).getTime()) / 86400000) + 1;
@@ -33,11 +36,12 @@ export function anoInteiro(f: Faixa) {
   return f.de === `${a}-01-01` && f.ate === `${a}-12-31` ? a : null;
 }
 
-export type Modo = "mes" | "ano" | "dias";
-export const modoDe = (f: Faixa): Modo => (mesInteiro(f) ? "mes" : anoInteiro(f) !== null ? "ano" : "dias");
+export type Modo = "mes" | "ano" | "tudo" | "dias";
+export const modoDe = (f: Faixa): Modo => (ehTudo(f) ? "tudo" : mesInteiro(f) ? "mes" : anoInteiro(f) !== null ? "ano" : "dias");
 
 /** Anda n períodos pra frente/trás: mês inteiro anda de mês, ano de ano, intervalo livre pelo próprio tamanho */
 export function desloca(f: Faixa, n: number): Faixa {
+  if (ehTudo(f)) return f;
   const m = mesInteiro(f);
   if (m) return faixaMes(m.ano, m.mes + n);
   const a = anoInteiro(f);
@@ -51,6 +55,7 @@ const dmy = (s: string) => `${dm(s)}/${s.slice(0, 4)}`;
 
 /** "dezembro 2026", "2026", "05/12/2026" ou "05/12 – 20/12/2026" (curto: "dez/2026") */
 export function nomeFaixa(f: Faixa, curto = false) {
+  if (ehTudo(f)) return curto ? "tudo" : "Desde o começo";
   const m = mesInteiro(f);
   if (m) return curto ? `${MESES_CURTO[m.mes]}/${m.ano}` : `${MESES[m.mes]} ${m.ano}`;
   const a = anoInteiro(f);

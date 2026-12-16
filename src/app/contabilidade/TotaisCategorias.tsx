@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import Pagination, { usePagination } from "@/components/ui/Pagination";
 import { brl, type Categoria, type Imposto, type Lancamento, type Tipo } from "@/lib/contabilidade/types";
 
@@ -20,6 +20,10 @@ export default function TotaisCategorias({ categorias, lancamentos, impostos, on
 }) {
   const [tipo, setTipo] = useState<Tipo>("entrada");
   const [ano, setAno] = useState<string>("sempre");
+  // fechada por padrão: abre na setinha (e lembra se ele deixou aberta)
+  const [aberto, setAberto] = useState(false);
+  useEffect(() => { setAberto(localStorage.getItem("ct-totais-aberto") === "1"); }, []);
+  const alternar = () => setAberto((a) => { localStorage.setItem("ct-totais-aberto", a ? "0" : "1"); return !a; });
 
   const anos = useMemo(() => {
     const s = new Set<string>();
@@ -56,9 +60,16 @@ export default function TotaisCategorias({ categorias, lancamentos, impostos, on
 
   return (
     <section className="ct-card p-5">
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <button onClick={alternar} aria-expanded={aberto} className="-m-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-xl p-2 text-left transition-colors hover:bg-white/[.03]">
         <h2 className="ct-title text-base">Quanto deu cada categoria</h2>
-        <div className="flex rounded-lg bg-[var(--bg)] p-0.5 text-xs">
+        <span className="flex items-center gap-2 text-xs font-semibold text-[var(--muted)]">
+          <span className="hidden sm:inline">{aberto ? "Fechar" : "Ver"}</span>
+          <ChevronDown className={`h-5 w-5 transition-transform ${aberto ? "rotate-180" : ""}`} />
+        </span>
+      </button>
+      {aberto && <>
+      <div className="mb-4 mt-5 flex">
+        <div className="flex w-full rounded-lg bg-[var(--bg)] p-0.5 text-xs sm:w-auto">
           {([["entrada", "Entradas"], ["saida", "Saídas"]] as const).map(([k, n]) => (
             <button key={k} onClick={() => { setTipo(k); pag.setPage(1); }} className={`flex-1 whitespace-nowrap rounded-md px-3 py-1.5 font-semibold ${tipo === k ? "bg-[var(--card-2)] text-[var(--text)]" : "text-[var(--muted)]"}`}>{n}</button>
           ))}
@@ -109,6 +120,7 @@ export default function TotaisCategorias({ categorias, lancamentos, impostos, on
       </ul>
       <Pagination page={pag.page} pageCount={pag.pageCount} total={pag.total} pageSize={pag.pageSize} setPage={pag.setPage} className="mt-4" />
       <p className="mt-3 text-center text-[11px] text-[var(--muted)]">Clique numa categoria pra ver mês a mês, por ano e os lançamentos dela.</p>
+      </>}
     </section>
   );
 }
