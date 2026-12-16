@@ -13,6 +13,7 @@ import { brl, CONTAS, CORES, hojeISO, type Conta, type Categoria, type Dados, ty
 import { linkComprovante } from "./comprovante";
 import { Barras, pct, Pizza, type Barra, type Fatia } from "./Graficos";
 import CategoriaDetalhe from "./CategoriaDetalhe";
+import TotaisCategorias from "./TotaisCategorias";
 import RelatorioModal from "./RelatorioModal";
 import LancamentoModal, { type Rascunho } from "./LancamentoModal";
 import CategoriasModal from "./CategoriasModal";
@@ -403,6 +404,9 @@ export default function Painel({ inicial }: { inicial: Dados }) {
               centro={{ rotulo: t.saldo >= 0 ? "Sobrou" : "Faltou", valor: t.saldo, cor: t.saldo >= 0 ? "var(--in)" : "var(--out)" }} vazio={`Nada lançado em ${nomePeriodo}.`} />
           </div>
         </section>
+
+        {/* Total de cada categoria (desde o começo ou por ano) */}
+        <TotaisCategorias categorias={dados.categorias} lancamentos={lancs} impostos={imps} onAbrir={setCatAberta} onImposto={() => setImpostoMes(mesDoBotao)} />
 
         {/* Valores mensais */}
         <section className="ct-card p-5">
